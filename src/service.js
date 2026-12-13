@@ -238,6 +238,9 @@ export function changeUser(db,user,id,body) {
   if(department_id)record(db,'departments',department_id);
   return transaction(db,() => {
     const target=record(db,'users',id);
+    if(role!==target.role && db.prepare("SELECT id FROM member_requests WHERE email=? AND existing_user_id=? AND status IN ('manager_pending','executive_pending')").get(target.email,id)) {
+      fail(409,'가입 심사 중인 학우의 권한은 국원 가입 심사에서 처리해주세요.');
+    }
     if(target.department_id!==department_id && db.prepare("SELECT COUNT(*) n FROM tasks WHERE assignee_id=? AND status!='done'").get(id).n)fail(409,'진행 중인 배정 업무를 먼저 다른 담당자에게 옮겨주세요.');
     db.prepare('UPDATE users SET role=?,department_id=? WHERE id=?').run(role,department_id,id);
     db.prepare('DELETE FROM sessions WHERE user_id=?').run(id);

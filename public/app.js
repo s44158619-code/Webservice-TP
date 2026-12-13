@@ -14,6 +14,7 @@ const state = {
   members: [],
   activity: [],
   council: [],
+  memberRequests: [],
   view: 'home',
   eventFilter: 'all',
   taskFilter: 'all',
@@ -67,6 +68,9 @@ function relativeDate(value) {
 }
 function isStaff() { return state.user && state.user.role !== 'student'; }
 function isManager() { return ['manager', 'admin'].includes(state.user?.role); }
+function canReviewMembership() { return state.user?.role === 'manager' || Boolean(state.user?.office); }
+function canViewMembership() { return canReviewMembership() || state.user?.role === 'student'; }
+function membershipReviewStage() { return state.user.office ? 'executive_pending' : 'manager_pending'; }
 function canManageDepartment(id) { return state.user?.role === 'admin' || (state.user?.role === 'manager' && state.user.department_id === id); }
 function findEvent(id) { return state.events.find(item => item.id === Number(id)); }
 function findTask(id) { return state.tasks.find(item => item.id === Number(id)); }
@@ -79,7 +83,7 @@ async function api(path, options = {}) {
   }
   const response = await fetch(path, request);
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || '요청을 처리하지 못했습니다.');
+  if (!response.ok) throw Object.assign(new Error(data.error || '요청을 처리하지 못했습니다.'), { status: response.status });
   return data;
 }
 
@@ -110,8 +114,11 @@ async function loadPrivate() {
   if (!state.user) return;
   const requests = [api('/api/applications/mine')];
   if (isStaff()) requests.push(api('/api/tasks'), api('/api/members'), api('/api/activity'), api('/api/council'));
-  const [applications, tasks = [], members = [], activity = [], council = []] = await Promise.all(requests);
-  Object.assign(state, { applications, tasks, members, activity, council });
+  const [[applications, tasks = [], members = [], activity = [], council = []], memberRequests] = await Promise.all([
+    Promise.all(requests),
+    canViewMembership() ? api('/api/member-requests') : [],
+  ]);
+  Object.assign(state, { applications, tasks, members, activity, council, memberRequests });
 }
 async function refresh(message) {
   await Promise.all([loadPublic(), loadPrivate()]);
@@ -125,7 +132,7 @@ function brand() {
 function landing() {
   const openEvents = state.events.filter(e => e.status === 'open').slice(0, 3);
   return `<main class="landing" id="main">
-    <nav class="landing-nav">${brand()}<button class="btn btn-ghost" data-auth="login">로그인</button></nav>
+    <nav class="landing-nav">${brand()}<div class="landing-account"><button class="btn btn-ghost" data-auth="register-member">국원 가입</button><button class="btn btn-ghost" data-auth="login">로그인</button></div></nav>
     <section class="hero">
       <div class="hero-copy">
         <span class="hero-tag">학생자치 운영 플랫폼</span>
@@ -158,6 +165,20 @@ function landingEventCard(event, index) {
 }
 
 function showLogin(mode = 'login') {
+  if (mode === 'register-member') {
+    const applicant = state.user;
+    openModal(`${modalHeader('COUNCIL MEMBERSHIP', '국원 가입 신청', '지원한 국의 국장과 집행부 3인 중 한 명이 차례로 승인하면 국원 권한이 열려요.')}
+      <form id="auth-form" class="form-stack" data-mode="register-member">
+        ${applicant ? `<p class="membership-applicant"><strong>${esc(applicant.name)}</strong><span>${esc(applicant.email)}</span></p>` : `
+          <label>이름<input name="name" autocomplete="name" minlength="2" maxlength="30" required></label>
+          <label>이메일<input type="email" name="email" autocomplete="email" maxlength="150" required></label>
+          <label>비밀번호<input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="8자 이상 입력" required></label>`}
+        <label>지원할 국<select name="department_id" required><option value="">국을 선택하세요</option>${state.departments.map(department => `<option value="${department.id}">${esc(department.name)}</option>`).join('')}</select></label>
+        <button class="btn btn-primary btn-block" type="submit">가입 신청 보내기</button>
+        ${applicant ? '' : '<p class="form-switch">이미 계정이 있나요? <button type="button" data-auth="login">로그인</button></p>'}
+      </form>`);
+    return;
+  }
   const register = mode === 'register';
   openModal(`${modalHeader(register ? 'JOIN CAMPUSHUB' : 'WELCOME BACK', register ? '처음 오셨나요?' : '다시 만나 반가워요.', register ? '계정을 만들고 캠퍼스의 새로운 활동을 시작해보세요.' : '학교 활동과 학생회 업무를 한곳에서 이어가세요.')}
     <form id="auth-form" class="form-stack" data-mode="${register ? 'register' : 'login'}">
@@ -166,6 +187,7 @@ function showLogin(mode = 'login') {
       <label>비밀번호<input type="password" name="password" autocomplete="${register ? 'new-password' : 'current-password'}" minlength="8" placeholder="8자 이상 입력" required></label>
       <button class="btn btn-primary btn-block" type="submit">${register ? '계정 만들기' : '로그인'}</button>
       <p class="form-switch">${register ? '이미 계정이 있나요?' : 'CampusHub가 처음인가요?'} <button type="button" data-auth="${register ? 'login' : 'register'}">${register ? '로그인' : '회원가입'}</button></p>
+      <p class="form-switch">학생회에 합류하시나요? <button type="button" data-auth="register-member">국원 가입 신청</button></p>
     </form>`);
 }
 
@@ -181,6 +203,7 @@ function shell(content) {
         ${navItem('events', icons.compass, '행사 둘러보기')}
         ${navItem('applications', icons.ticket, '나의 신청')}
         ${staff ? navItem('team', icons.users, '부서 구성원') : ''}
+        ${canViewMembership() ? navItem('membership', icons.users, staff ? '국원 가입 심사' : '국원 가입') : ''}
       </nav>
       <div class="sidebar-foot"><div class="user-mini"><span>${esc(state.user.name.slice(0, 1))}</span><div><strong>${esc(state.user.name)}</strong><small>${esc(state.user.department_name || labels.role[state.user.role])}</small></div></div><button class="icon-btn" data-action="logout" aria-label="로그아웃">${icons.logout}</button></div>
     </aside>
@@ -190,18 +213,65 @@ function shell(content) {
   </div>`;
 }
 function navItem(view, icon, label) {
-  return `<button class="nav-item ${state.view === view ? 'active' : ''}" data-view="${view}">${icon}<span>${label}</span>${view === 'applications' && state.applications.filter(a => a.status === 'pending').length ? `<b>${state.applications.filter(a => a.status === 'pending').length}</b>` : ''}</button>`;
+  const count = view === 'applications' ? state.applications.filter(a => a.status === 'pending').length
+    : view === 'membership' && canReviewMembership() ? state.memberRequests.filter(request => request.status === membershipReviewStage()).length : 0;
+  return `<button class="nav-item ${state.view === view ? 'active' : ''}" data-view="${view}">${icon}<span>${label}</span>${count ? `<b>${count}</b>` : ''}</button>`;
 }
 
 function render() {
   if (!state.user) { app.innerHTML = landing(); return; }
   const views = { home: isStaff() ? staffHome : studentHome, events: eventsView, applications: applicationsView, team: teamView, ...(isStaff() ? { council: operations.view } : {}) };
+  if (canViewMembership()) views.membership = membershipView;
   if (!views[state.view]) state.view = 'home';
   app.innerHTML = shell(views[state.view]());
 }
 
 function pageHead(kicker, title, description, action = '') {
   return `<header class="page-head"><div><p class="eyebrow">${esc(kicker)}</p><h1>${title}</h1><p>${esc(description)}</p></div>${action}</header>`;
+}
+const membershipStates = {
+  manager_pending: ['국장 승인 대기', 'pending'],
+  executive_pending: ['집행부 승인 대기', 'pending'],
+  approved: ['최종 승인', 'approved'],
+  rejected: ['반려', 'rejected'],
+};
+
+function membershipView() {
+  const reviewer = canReviewMembership();
+  const stage = reviewer ? membershipReviewStage() : null;
+  const requests = state.memberRequests;
+  const waiting = requests.filter(request => request.status === stage);
+  const history = requests.filter(request => request.status !== stage);
+  const hasActive = requests.some(request => ['manager_pending', 'executive_pending'].includes(request.status));
+  const scope = state.user.office ? '국장이 승인한 신청을 확인하고 최종 결정합니다.'
+    : reviewer ? `${state.user.department_name} 지원자를 검토하고 집행부에 보냅니다.`
+    : '가입을 신청하고 현재 승인 단계를 확인하세요.';
+  const apply = !reviewer && !hasActive ? '<button class="btn btn-primary" data-auth="register-member">국원 가입 신청</button>' : '';
+  return `${pageHead('COUNCIL MEMBERSHIP', reviewer ? '국원 가입 심사' : '국원 가입', scope,
+    `<div class="head-actions"><button class="btn btn-secondary" data-action="refresh-membership">새로고침</button>${apply}</div>`)}
+    <ol class="membership-flow" aria-label="국원 가입 절차">
+      <li><span>1</span><div><strong>가입 신청</strong><small>지원할 국 선택</small></div></li>
+      <li><span>2</span><div><strong>국장 승인</strong><small>지원 국의 국장이 심사</small></div></li>
+      <li><span>3</span><div><strong>집행부 최종 승인</strong><small>집행부 3인 중 1명이 승인</small></div></li>
+    </ol>
+    ${reviewer ? membershipSection(`승인 대기 ${waiting.length}건`, waiting, true, '승인을 기다리는 신청이 없어요.') : ''}
+    ${membershipSection(reviewer ? '처리 내역' : '나의 가입 신청', history, false, '아직 표시할 신청이 없어요.')}`;
+}
+
+function membershipSection(title, requests, actionable, empty) {
+  return `<section class="section-block"><div class="section-title"><h2>${esc(title)}</h2></div>
+    ${requests.length ? `<div class="membership-list">${requests.map(request => {
+      const [label, tone] = membershipStates[request.status];
+      const reviews = [request.manager_name && `국장 ${request.manager_name}`, request.executive_name && `집행부 ${request.executive_name}`].filter(Boolean);
+      const approveLabel = state.user.office ? '최종 승인' : '국장 승인';
+      return `<article class="membership-row"><div><span class="status status-${tone}">${label}</span>
+        <h3>${esc(request.name)} <small>${esc(request.department)}</small></h3><p>${esc(request.email)} · ${formatDate(request.created_at, false)}</p>
+        ${reviews.length ? `<p>심사 담당 · ${esc(reviews.join(' / '))}</p>` : ''}</div>
+        ${actionable ? `<div class="head-actions">
+          <button class="btn btn-secondary" data-action="member-decision" data-status="reject" data-id="${request.id}" data-version="${request.version}">반려</button>
+          <button class="btn btn-primary" data-action="member-decision" data-status="approve" data-id="${request.id}" data-version="${request.version}">${approveLabel}</button>
+        </div>` : ''}</article>`;
+    }).join('')}</div>` : emptyState(empty, '', icons.users)}</section>`;
 }
 function studentHome() {
   const hour = new Date().getHours();
@@ -330,6 +400,19 @@ async function handleForm(form) {
   try {
     const body = formObject(form);
     if (form.id === 'auth-form') {
+      if (form.dataset.mode === 'register-member') {
+        body.department_id = Number(body.department_id);
+        const { request } = await api('/api/auth/register-member', { method: 'POST', body });
+        closeModal();
+        if (state.user) {
+          state.view = 'membership';
+          await refresh('국원 가입 신청을 접수했어요.');
+        } else {
+          openModal(`${modalHeader('APPLICATION RECEIVED', '국원 가입을 접수했어요', `${request.department} 국장 승인 단계입니다. 집행부 최종 승인 후 가입할 때 입력한 이메일과 비밀번호로 로그인할 수 있어요.`)}
+            <div class="form-stack"><button type="button" class="btn btn-primary btn-block" data-auth="login">로그인 화면으로</button></div>`);
+        }
+        return;
+      }
       const data = await api(`/api/auth/${form.dataset.mode}`, { method: 'POST', body });
       state.user = data.user; operations.reset(); state.view = data.user.office || data.user.department_name ? 'council' : 'home'; closeModal(); await refresh(form.dataset.mode === 'register' ? 'CampusHub에 오신 걸 환영해요!' : `${state.user.name}님, 다시 만나 반가워요.`);
     } else if (form.id === 'apply-form') {
@@ -359,14 +442,41 @@ document.addEventListener('click', async event => {
   if (target.matches('[data-close]')) { closeModal(); return; }
   if (target.dataset.auth) { closeModal(); showLogin(target.dataset.auth); return; }
   if (target.dataset.scroll) { document.querySelector(`#${target.dataset.scroll}`)?.scrollIntoView({ behavior: 'smooth' }); return; }
-  if (target.dataset.view) { event.preventDefault(); state.view = target.dataset.view; document.body.classList.remove('menu-open'); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (target.dataset.view) {
+    event.preventDefault();
+    state.view = target.dataset.view;
+    document.body.classList.remove('menu-open');
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (state.view === 'membership') {
+      try { await refresh(); }
+      catch (error) { showToast(error.message, 'error'); }
+    }
+    return;
+  }
   if (target.dataset.eventFilter) { state.eventFilter = target.dataset.eventFilter; render(); return; }
   if (target.dataset.taskFilter) { state.taskFilter = target.dataset.taskFilter; render(); return; }
   const { action, id, status, version } = target.dataset;
   if (!action) return;
   try {
     if (action === 'toggle-menu') document.body.classList.toggle('menu-open');
-    if (action === 'logout') { await api('/api/auth/logout', { method: 'POST', body: {} }); document.body.classList.remove('menu-open'); state.user = null; state.view = 'home'; state.applications = []; state.tasks = []; state.council = []; operations.reset(); render(); showToast('안전하게 로그아웃했습니다.'); }
+    if (action === 'logout') { await api('/api/auth/logout', { method: 'POST', body: {} }); document.body.classList.remove('menu-open'); state.user = null; state.view = 'home'; state.applications = []; state.tasks = []; state.council = []; state.memberRequests = []; operations.reset(); render(); showToast('안전하게 로그아웃했습니다.'); }
+    if (action === 'refresh-membership') await refresh();
+    if (action === 'member-decision') {
+      if (status === 'reject' && !confirm('이 가입 신청을 반려할까요? 신청자는 다시 신청할 수 있습니다.')) return;
+      const buttons = target.closest('.membership-row').querySelectorAll('button');
+      buttons.forEach(button => { button.disabled = true; });
+      try {
+        const result = await api(`/api/member-requests/${id}`, { method: 'PATCH', body: { decision: status, version: Number(version) } });
+        const messages = { approved:'최종 승인했습니다. 국원 계정이 활성화됐어요.', executive_pending:'국장 승인을 완료하고 집행부로 보냈어요.', rejected:'가입 신청을 반려했습니다.' };
+        await refresh(messages[result.status]);
+      } catch (error) {
+        if (error.status === 409) await refresh();
+        throw error;
+      } finally {
+        buttons.forEach(button => { button.disabled = false; });
+      }
+    }
     if (action === 'event-detail') eventDetail(findEvent(id));
     if (action === 'apply-event') applyEvent(findEvent(id));
     if (action === 'new-event') eventForm();

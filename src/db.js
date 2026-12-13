@@ -56,6 +56,23 @@ export function openDatabase(path = process.env.DATABASE_PATH || './data/campush
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       office TEXT UNIQUE NOT NULL CHECK (office IN ('president','vice','chair'))
     );
+    CREATE TABLE IF NOT EXISTS member_requests (
+      id INTEGER PRIMARY KEY,
+      email TEXT NOT NULL COLLATE NOCASE,
+      name TEXT NOT NULL,
+      department_id INTEGER NOT NULL REFERENCES departments(id),
+      existing_user_id INTEGER REFERENCES users(id),
+      password_hash TEXT,
+      status TEXT NOT NULL DEFAULT 'manager_pending'
+        CHECK(status IN ('manager_pending','executive_pending','approved','rejected')),
+      manager_id INTEGER REFERENCES users(id),
+      executive_id INTEGER REFERENCES users(id),
+      version INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_member_request_open_email ON member_requests(email)
+      WHERE status IN ('manager_pending','executive_pending');
+    CREATE INDEX IF NOT EXISTS idx_member_request_department ON member_requests(department_id,status,id);
     CREATE TABLE IF NOT EXISTS council_records (
       id INTEGER PRIMARY KEY,
       kind TEXT NOT NULL,

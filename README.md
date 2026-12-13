@@ -125,7 +125,7 @@ npm test
 
 ## 역할별 테스트 계정
 
-시드가 아래 계정을 생성하며 모든 계정은 `SEED_PASSWORD`의 값을 공통으로 사용합니다.
+시드가 아래 15개 테스트 계정을 생성합니다. 로그인 아이디는 이메일입니다. 로컬 시연용 공통 비밀번호는 **`CampusDemo!2026`**입니다. 새 DB에서 시드를 실행하기 전에 `.env`의 `SEED_PASSWORD`를 이 값으로 설정하세요. JCloud 시연 계정은 배포 환경의 `SEED_PASSWORD`를 사용합니다.
 
 | 역할 | 이메일 |
 | --- | --- |
@@ -135,18 +135,33 @@ npm test
 | 일반 학우 | `student@campushub.test` |
 | 홍보국장 | `pr@campushub.test` |
 | 홍보국원 | `pr-member@campushub.test` |
-| 총학생회장 · 부총학생회장 · 중앙집행위원장 | `president@campushub.test`, `vice@campushub.test`, `chair@campushub.test` |
-| 대외협력국장 · 문화예술국장 | `partnership@campushub.test`, `culture@campushub.test` |
-| 사무국장 · 소통운영국장 | `office@campushub.test`, `communication@campushub.test` |
-| 정책국장 · 학생복지국장 | `policy@campushub.test`, `welfare@campushub.test` |
+| 총학생회장 | `president@campushub.test` |
+| 부총학생회장 | `vice@campushub.test` |
+| 중앙집행위원장 | `chair@campushub.test` |
+| 대외협력국장 | `partnership@campushub.test` |
+| 문화예술국장 | `culture@campushub.test` |
+| 사무국장 | `office@campushub.test` |
+| 소통운영국장 | `communication@campushub.test` |
+| 정책국장 | `policy@campushub.test` |
+| 학생복지국장 | `welfare@campushub.test` |
 
 제출 온라인 작성란에는 실제 JCloud 주소와 함께 테스트 비밀번호를 적고, 최종 배포 커밋의 SHA를 기재합니다.
+
+### 국원 가입 시연
+
+1. 첫 화면에서 **국원 가입**을 누르고 새 이메일로 지원할 국을 선택합니다. 기존 학우는 로그인 후 메뉴의 **국원 가입**에서 현재 계정으로 신청할 수 있습니다.
+2. 지원한 국의 국장 계정으로 로그인해서 **국원 가입 심사**에서 **국장 승인**을 누릅니다. 기획국을 골랐다면 `planning@campushub.test`를 사용합니다.
+3. 총학생회장, 부총학생회장, 중앙집행위원장 계정 중 하나로 로그인해서 **국원 가입 심사**에서 **최종 승인**을 누릅니다.
+4. 신청한 이메일과 비밀번호로 로그인하면 지원한 국의 워크스페이스가 열립니다. 최종 승인 전까지 신규 신청자의 로그인은 대기 상태로 표시되고, 기존 학우는 학우 권한으로 활동할 수 있습니다. 반려된 신청은 다시 제출할 수 있습니다.
 
 ## 주요 API
 
 | 기능 | 메서드와 경로 | 권한 |
 | --- | --- | --- |
 | 로그인 | `POST /api/auth/login` | 공개 |
+| 국원 가입 신청 | `POST /api/auth/register-member` | 비로그인 방문자 또는 학우 |
+| 국원 가입 신청 조회 | `GET /api/member-requests` | 신청 학우, 해당 국장, 집행부 |
+| 국원 가입 승인·반려 | `PATCH /api/member-requests/:id` | 해당 국장 1차 심사, 집행부 3인 중 1명 최종 심사 |
 | 행사 조회 | `GET /api/events` | 공개, 초안은 담당 관리자만 |
 | 행사 생성 | `POST /api/events` | 부서장/관리자 |
 | 행사 상태 변경 | `PATCH /api/events/:id/status` | 담당 부서장/관리자 |

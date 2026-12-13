@@ -2,10 +2,11 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { openDatabase } from './db.js';
+import { openDatabase, transaction } from './db.js';
 import { hashPassword, verifyPassword, createSession, sessionUser, tokenHash } from './auth.js';
 import * as service from './service.js';
 import * as council from './council.js';
+import * as membership from './member-requests.js';
 import { wordExport, budgetCsv, notionCsv } from './council-exports.js';
 import { createFigmaPreview } from './figma-preview.js';
 import { notionConfiguration,startNotionSync } from './notion-sync.js';
@@ -19,6 +20,8 @@ const routes = [
   ['POST', /^\/api\/council\/(\d+)\/notion\/retry$/, (db,u,p,b,destination) => council.retryNotion(db,u,+p[1],destination)],
   ['GET', /^\/api\/departments$/, (db,u) => service.departments(db)],
   ['GET', /^\/api\/members$/, (db,u) => service.members(db,u)],
+  ['GET', /^\/api\/member-requests$/, membership.listMemberRequests],
+  ['PATCH', /^\/api\/member-requests\/(\d+)$/, (db,u,p,b) => membership.decideMembership(db,u,+p[1],b)],
   ['GET', /^\/api\/events$/, (db,u) => service.listEvents(db,u)],
   ['POST', /^\/api\/events$/, (db,u,p,b) => service.createEvent(db,u,b)],
   ['PUT', /^\/api\/events\/(\d+)$/, (db,u,p,b) => service.updateEvent(db,u,+p[1],b)],
@@ -113,27 +116,42 @@ export function makeServer({db=openDatabase(),origin=process.env.PUBLIC_ORIGIN,s
           return res.end(data);
         }
       }
-      if(req.method==='POST'&&['/api/auth/register','/api/auth/login'].includes(path)) {
+      if(req.method==='POST'&&['/api/auth/register','/api/auth/register-member','/api/auth/login'].includes(path)) {
         const key=req.socket.remoteAddress||'unknown',time=Date.now();
         for(const [k,v] of attempts)if(v.until<=time)attempts.delete(k);
         const bucket=attempts.get(key)||{count:0,until:time+60000};
         if(bucket.count>=20)throw new service.AppError(429,'로그인 시도가 많습니다. 잠시 후 다시 시도해주세요.');
         bucket.count++;attempts.set(key,bucket);
+        const memberSignup=path.endsWith('/register-member');
+        if(memberSignup&&user) {
+          return send(201,{request:membership.requestMembership(db,{
+            name:user.name,email:user.email,departmentId:body.department_id,existingUser:user
+          })});
+        }
         const email=service.text(body.email,'이메일',5,150).toLowerCase();
         if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new service.AppError(422,'이메일 형식을 확인해주세요.');
         const password=service.text(body.password,'비밀번호',8,128);
         let account;
-        if(path.endsWith('register')) {
+        if(memberSignup||path.endsWith('/register')) {
           const name=service.text(body.name,'이름',2,30);
-          if(db.prepare('SELECT id FROM users WHERE email=?').get(email))throw new service.AppError(409,'이미 사용 중인 이메일입니다.');
+          membership.ensureEmailAvailable(db,email);
           const passwordHash=await hashPassword(password);
-          // Recheck after async password derivation: two concurrent registrations may race.
-          if(db.prepare('SELECT id FROM users WHERE email=?').get(email))throw new service.AppError(409,'이미 사용 중인 이메일입니다.');
-          const id=Number(db.prepare("INSERT INTO users(email,name,password_hash,role,created_at) VALUES(?,?,?,'student',?)").run(email,name,passwordHash,service.now()).lastInsertRowid);
-          account={id};
+          if(memberSignup) {
+            return send(201,{request:membership.requestMembership(db,{name,email,passwordHash,departmentId:body.department_id})});
+          }
+          account=transaction(db,()=>{
+            membership.ensureEmailAvailable(db,email);
+            const result=db.prepare("INSERT INTO users(email,name,password_hash,role,created_at) VALUES(?,?,?,'student',?)").run(email,name,passwordHash,service.now());
+            return {id:Number(result.lastInsertRowid)};
+          });
         } else {
           account=db.prepare('SELECT * FROM users WHERE email=?').get(email);
-          const valid=await verifyPassword(password,account?.password_hash||await dummyHash);
+          const pending=account?null:membership.pendingRequest(db,email);
+          const valid=await verifyPassword(password,account?.password_hash||pending?.password_hash||await dummyHash);
+          if(valid&&pending?.password_hash) {
+            const stage=pending.status==='manager_pending'?'지원 국장':'집행부 최종';
+            throw new service.AppError(403,`국원 가입 신청이 ${stage} 승인 대기 중입니다.`);
+          }
           if(!account||!valid)throw new service.AppError(401,'이메일 또는 비밀번호가 올바르지 않습니다.');
         }
         if(rawToken)db.prepare('DELETE FROM sessions WHERE token_hash=?').run(tokenHash(rawToken));

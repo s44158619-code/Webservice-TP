@@ -165,3 +165,20 @@ dialog { width: min(560px, calc(100% - 2rem)); max-height: calc(100vh - 2rem); p
   .form-grid { grid-template-columns: 1fr; }.span-2 { grid-column: auto; }.detail-list { grid-template-columns: 1fr; }.manage-toolbar { align-items: start; gap: 1rem; flex-wrap: wrap; }.manage-actions { width: 100%; margin-left: 0; overflow-x: auto; }.applicant-row { padding: .8rem 0; flex-wrap: wrap; }.applicant-person { width: calc(100% - 50px); }.applicant-note { order: 3; min-width: 100%; }.applicant-actions { order: 4; margin-left: auto; }.modal-actions { flex-wrap: wrap; }.modal-actions .btn { flex: 1; }.push-left { flex: 1 0 100% !important; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+.landing-account { display: flex; gap: .25rem; }
+.membership-applicant { display: grid; gap: .3rem; margin: 0; padding: .9rem; background: #eef5f2; border-radius: 12px; }
+.membership-applicant span { color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
+.membership-flow { list-style: none; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .75rem; margin: 0; padding: 0; }
+.membership-flow li, .membership-row { display: flex; align-items: center; gap: .85rem; background: white; border: 1px solid #e3eae6; padding: 1rem; border-radius: 16px; }
+.membership-flow li > span { display: grid; place-items: center; min-width: 2.2rem; height: 2.2rem; border-radius: 10px; background: #e8f3ed; color: #205b4b; font-weight: 850; }
+.membership-flow strong, .membership-flow small { display: block; }
+.membership-flow small { margin-top: .25rem; color: var(--muted); }
+.membership-list { display: grid; gap: .65rem; }
+.membership-row { justify-content: space-between; flex-wrap: wrap; }
+.membership-row h3 { margin: .55rem 0 .25rem; }
+.membership-row h3 small { color: var(--green); margin-left: .35rem; }
+.membership-row p { margin: .25rem 0 0; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .membership-flow { grid-template-columns: 1fr; }
+  .landing-account .btn { padding-inline: .55rem; }
+}
