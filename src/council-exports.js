@@ -1,7 +1,7 @@
 import { deflateRawSync, crc32 } from 'node:zlib';
 import { AppError, requireStaff } from './service.js';
 import { records, getRecord } from './council.js';
-import { budgetTotals, documentKinds, statusNames, tools } from '../public/council-tools.js';
+import { budgetTotals, documentKinds, letterSections, operatingFacts, statusNames, tools } from '../public/council-tools.js';
 
 const xml = value => String(value).replace(/[<>&"']/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[char]).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
 const money = value => new Intl.NumberFormat('ko-KR').format(value);
@@ -70,8 +70,21 @@ export function wordExport(db, user, id) {
     paragraph(record.title, { size: 29, strong: true }),
     paragraph(record.department + '  /  ' + statusNames[record.status], { size: 19 }),
   ];
-  for (const [key, label] of meta.fields) {
-    body.push(paragraph(label, { size: 24, strong: true }), paragraph(record.data[key] || '—'));
+  if (record.kind === 'letter') {
+    for (const section of letterSections(record.data)) {
+      body.push(paragraph(section.title,{size:24,strong:true}));
+      if (section.fields) {
+        body.push(...section.fields.map(([label,value])=>paragraph(label + '  ' + (value || '—'))));
+      } else {
+        body.push(paragraph(section.body || '—'));
+      }
+    }
+  } else {
+    const facts = operatingFacts(record.kind,record.data);
+    if (facts.length) body.push(paragraph(facts.map(([label,value])=>label+' '+value).join('  /  '),{strong:true}));
+    for (const [key,label] of meta.fields) {
+      body.push(paragraph(label,{ size:24,strong:true }),paragraph(record.data[key] || '—'));
+    }
   }
   if (record.kind === 'budget') {
     const lines = record.data.lines;

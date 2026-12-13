@@ -1,4 +1,4 @@
-import { tools, offices, documentKinds, statusNames, budgetTotals, eventIdeas, postDraft } from './council-tools.js';
+import { tools, offices, documentKinds, statusNames, budgetTotals, eventIdeas, postDraft, measurementFields, operatingFacts, letterSections } from './council-tools.js';
 
 const money = amount => new Intl.NumberFormat('ko-KR').format(amount) + '원';
 const editableStatuses = ['draft', 'new', 'assigned'];
@@ -26,6 +26,16 @@ const notionStates = {
   queued:'Notion 전송 대기', sending:'Notion 전송 중', sent:'Notion 공유 완료',
   failed:'Notion 전송 실패', uncertain:'Notion 등록 여부 확인 필요',
 };
+const fieldHints = {
+  plan:{ program:'진행 순서, 회차별 책임자, 필요한 물품',risk:'현장에서 일어날 수 있는 문제와 대체 운영 방식' },
+  letter:{ recipient:'예시 · 학생공간 운영팀',request:'요청하는 사항과 협조가 필요한 이유',due:'회신 날짜·시간과 답변 방법',contact:'외부에 안내해도 되는 공용 이메일 또는 연락 창구' },
+  idea:{ constraints:'예시 · 운영진 4명, 45분, 실내 공간' },
+  budget:{ purpose:'어떤 행사나 업무에 필요한 예산인지 적어주세요.' },
+  report:{ results:'운영 횟수, 참여 인원, 확인한 결과',followup:'다음 운영에서 바꿀 사항과 확인 방법' },
+  policy:{ evidence:'출처, 확인 날짜, 표본 범위와 주요 관찰 결과',metric:'예시 · 이용시간을 확인할 수 있는 공간 수',pilot:'측정 날짜, 대상 범위, 같은 기준으로 재는 방법' },
+  welfare:{ eligibility:'지원 대상과 우선순위의 기준',contingency:'예시 · 대기 순번 안내, 미수령분 재배정 시점' },
+  post:{ action:'신청 경로와 마감 시각' },
+};
 
 export function councilUi({ state, api, esc, render, openModal, closeModal, modalHeader, showToast }) {
   let active = '';
@@ -36,6 +46,7 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
   let bridgeTimer;
   let receiptTimer;
   let receipts = [];
+  let intakeQuery = '';
   const bridgeUrl = '/api/integrations/figma/session';
   const bridgeEnabled = ['127.0.0.1:3109','localhost:3109'].includes(location.host);
   const available = () => Object.entries(tools).filter(([, meta]) => state.user?.office || state.user?.department_name === meta.department);
@@ -74,7 +85,9 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
       (active === 'complaint' ? action('refresh-intake','새 접수 확인') +
         download('/api/council/notion.csv','Notion용 CSV · ' + rows.filter(shareable).length + '건') : '') +
       (canEdit(active) ? action('new', active === 'complaint' ? '직접 접수' : '새로 작성','',true) : '') +
-      '</div></header>' + (active === 'complaint' ? (localPreview() ? previewPanel() : '') + intakeBoard(rows) :
+      '</div></header>' + (active === 'complaint' ? (localPreview() ? previewPanel() : '') +
+        '<label class="ops-intake-search"><span>민원 검색</span><input type="search" data-intake-search maxlength="100" placeholder="제목, 분류, 담당 부서" value="' +
+        esc(intakeQuery) + '"></label>' + intakeBoard(rows) :
         (selected ? statusFilters(rows) : '') + (visibleRows.length ? '<div class="ops-list">' + visibleRows.map(recordRow).join('') + '</div>' :
           '<div class="ops-empty">' + (filter ? '이 상태의 기록이 없어요.' : '표시할 기록이 아직 없어요.') + '</div>')) +
       '</section></section>';
@@ -111,11 +124,15 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
   }
 
   function intakeBoard(rows) {
+    const query = intakeQuery.trim().toLocaleLowerCase('ko-KR');
+    const matches = rows.filter(row => !query ||
+      [row.title,row.data.category,row.data.owner].some(value=>value?.toLocaleLowerCase('ko-KR').includes(query)));
     return '<div class="ops-intake">' + intakeStatuses.map(status => {
-      const requests = rows.filter(row => row.status === status);
+      const requests = matches.filter(row => row.status === status);
       return '<section class="ops-lane ' + status + '"><header><h3>' + statusNames[status] + ' <span>' +
         requests.length + '</span></h3><p>' + stepNotes[status] + '</p></header>' +
-        (requests.length ? requests.map(recordRow).join('') : '<p class="ops-lane-empty">이 단계에 접수된 건이 없어요.</p>') + '</section>';
+        (requests.length ? requests.map(recordRow).join('') : '<p class="ops-lane-empty">' +
+          (query ? '검색어와 일치하는 기록이 없어요.' : '이 단계에 접수된 건이 없어요.') + '</p>') + '</section>';
     }).join('') + '</div>';
   }
 
@@ -183,9 +200,20 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     const { title, data } = readForm(form);
     const { department, fields } = tools[formKind];
     const completed = fields.filter(([key]) => data[key]).length;
+    const sections = formKind === 'letter' ? letterSections(data).map(section =>
+      '<section class="ops-letter-section"><h4>' + section.title + '</h4>' + (section.fields
+        ? '<dl>' + section.fields.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+esc(value || '미작성')+'</dd></div>').join('') + '</dl>'
+        : '<p>' + esc(section.body || '미작성') + '</p>') + '</section>').join('') :
+      '<dl>' + fields.map(([key,label]) => '<div><dt>' + label + '</dt><dd>' + esc(data[key] || '미작성') + '</dd></div>').join('') + '</dl>';
     preview.innerHTML = '<div class="ops-paper-head"><small>' + department + '</small><h3>' + esc(title || '제목을 입력하세요') + '</h3></div>' +
-      '<p class="ops-paper-progress">작성한 항목 <strong>' + completed + ' / ' + fields.length + '</strong></p><dl>' +
-      fields.map(([key,label]) => '<div><dt>' + label + '</dt><dd>' + esc(data[key] || '미작성') + '</dd></div>').join('') + '</dl>';
+      '<p class="ops-paper-progress">작성한 항목 <strong>' + completed + ' / ' + fields.length + '</strong></p>' + sections;
+  }
+
+  function refreshOperatingFacts(form) {
+    const output = form.querySelector('[data-ops-facts]');
+    if (!output) return;
+    const facts = operatingFacts(formKind,readForm(form).data);
+    output.innerHTML = facts.map(([label,value])=>'<div><dt>' + label + '</dt><dd>' + esc(value) + '</dd></div>').join('');
   }
 
   function showRecord(kind, record = null) {
@@ -200,23 +228,35 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
       : '';
     const field = ([key,label]) => {
       const protectedBody = key === 'body' && record?.source === 'Google Forms';
+      const measurement = measurementFields[key];
+      if (measurement) {
+        const {min,max,step} = measurement;
+        return '<label>' + label + '<input type="number" name="' + key + '" min="' + min + '" max="' + max +
+          '" step="' + step + '" value="' + esc(data[key] || '') + '"' + readonly + '></label>';
+      }
+      const hint = fieldHints[kind]?.[key];
       return '<label' + (key === 'body' ? ' class="span-2"' : '') + '>' + label + '<textarea name="' + key + '" rows="' +
         (key === 'body' ? 4 : 2) + '" maxlength="' + (key === 'safeTitle' ? 100 : 1500) +
-        '"' + (protectedBody ? ' readonly' : readonly) + '>' + esc(data[key] || '') + '</textarea></label>';
+        '"' + (hint ? ' placeholder="' + esc(hint) + '"' : '') + (protectedBody ? ' readonly' : readonly) + '>' +
+        esc(data[key] || '') + '</textarea></label>';
     };
+    const factsAfter = { policy:'target', welfare:'supply' }[kind];
+    const facts = '<dl class="ops-facts span-2" data-ops-facts></dl>';
     const syncStatus = receiptLabel(record?.notion_status);
     const fields = kind === 'complaint'
       ? '<fieldset class="ops-fields span-2"><legend>접수 내용 및 처리</legend>' + meta.fields.slice(0,4).map(field).join('') + '</fieldset>' +
         '<fieldset class="ops-fields span-2"><legend>Notion 공유용</legend><p class="span-2">개인을 식별할 수 없는 제목과 요약을 작성하세요. 두 항목이 채워진 처리 완료 건만 CSV에 포함됩니다.</p>' +
         meta.fields.slice(4).map(field).join('') + (syncStatus ? '<p class="span-2" role="status">' + syncStatus +
           (record.notion_status === 'uncertain' ? ' · 테스트 DB에서 등록 여부를 확인해주세요.' : '') + '</p>' : '') + '</fieldset>'
-      : meta.fields.map(field).join('');
+      : meta.fields.map(entry => field(entry) + (entry[0] === factsAfter ? facts : '')).join('');
     const budget = kind === 'budget' ? '<section class="ops-spread span-2"><div class="ops-budget-head"><h3>수입·지출 항목</h3>' +
       (edit ? action('add-line','항목 추가') : '') + '</div><div data-ops-totals></div><div class="ops-lines">' +
       (data.lines || []).map(rowFields).join('') + '</div></section>' : '';
-    const creative = ['post','idea'].includes(kind) ? '<section class="ops-spread span-2"><div class="ops-actions">' +
+    const captionMode = kind === 'post' && edit ? '<label>문구 유형<select name="caption-mode"><option value="announcement">모집 안내</option><option value="reminder">일정 리마인드</option></select></label>' : '';
+    const creative = ['post','idea'].includes(kind) ? '<section class="ops-spread span-2"><div class="ops-actions">' + captionMode +
       (edit ? action('compose',kind === 'post' ? '게시 문구 만들기' : '아이디어 비교하기') : '') +
-      (kind === 'post' ? action('figma','Figma 카드 데이터 저장') : '') + '</div><div data-ops-preview></div></section>' : '';
+      (kind === 'post' ? action('copy-caption','게시 문구 복사') + action('figma','Figma 카드 데이터 저장') : '') +
+      '</div><div data-ops-preview></div></section>' : '';
     const track = kind === 'complaint' ? intakeStatuses : officeStatuses;
     const currentStep = record?.status || track[0];
     const timeline = kind === 'post' ? '' : '<div class="ops-timeline span-2"><ol aria-label="업무 단계">' +
@@ -234,8 +274,11 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
         '<option value="' + row.id + '">' + esc(row.title) + '</option>').join('') + '</select></label>' +
       action('report-import','빈 항목 채우기') + '</div>' : '';
     const paper = documentKinds.includes(kind) && kind !== 'budget'
-      ? '<details class="ops-doc span-2"' + (kind === 'plan' ? ' open' : '') +
+      ? '<details class="ops-doc span-2"' + (['plan','letter'].includes(kind) ? ' open' : '') +
         '><summary>문서 미리보기</summary><article class="ops-paper" data-doc-preview></article></details>' : '';
+    const review = record?.status === 'review' && state.user.office ? '<label class="span-2">검토 의견<textarea name="review-note" rows="3" maxlength="1000" placeholder="승인 판단이나 보완할 항목을 기록하세요."></textarea></label>' : '';
+    const feedback = record?.review_note ? '<div class="ops-review-note span-2"><strong>최근 집행부 의견</strong><p>' +
+      esc(record.review_note) + '</p></div>' : '';
     const events = kind === 'post' && !record && edit ? state.events.filter(event => event.status === 'open' && Date.parse(event.deadline) > Date.now()) : [];
     const eventPicker = events.length ? '<label class="span-2">모집 중인 행사에서 가져오기<select name="source-event"><option value="">행사 선택</option>' +
       events.map(event => '<option value="' + event.id + '">' + esc(event.title) + '</option>').join('') + '</select></label>' : '';
@@ -243,7 +286,7 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
       action('figma-connect','Figma 테스트 연결') + action('figma-send','선택한 행사 보내기') + '</div><p data-figma-status role="status"></p></section>' : '';
     openModal(modalHeader(meta.department, record ? meta.title + ' 보기' : meta.title + ' 작성', record ? statusNames[record.status] : meta.hint) +
       '<form id="ops-form" class="form-grid">' + timeline + pairing + eventPicker + planImport + reportImport + '<label class="span-2">제목<input name="title" minlength="2" maxlength="100" value="' +
-      esc(record?.title || '') + '" required' + readonly + '></label>' + fields + budget + creative + paper +
+      esc(record?.title || '') + '" required' + readonly + '></label>' + feedback + fields + budget + creative + paper + review +
       '<p class="ops-error span-2" role="alert" hidden></p><div class="modal-actions span-2">' +
       (record && documentKinds.includes(kind) ? download('/api/council/' + record.id + '/docx',kind === 'budget' ? '회계보고서 DOCX' : 'DOCX 다운로드') : '') +
       (record && kind === 'budget' ? download('/api/council/' + record.id + '/csv','예산 CSV') : '') + rowActions +
@@ -252,6 +295,7 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     const form = document.querySelector('#ops-form');
     refreshTotals(form);
     documentPreview(form);
+    refreshOperatingFacts(form);
     if (!edit) form.querySelectorAll('.ops-budget-row input,.ops-budget-row select,.ops-budget-row button').forEach(node => { node.disabled = true; });
     if (kind === 'post' && record) previewPost(form, readForm(form));
     if (pairing) watchBridge(form);
@@ -300,8 +344,10 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
 
   async function reload(record, message) {
     state.council = await api('/api/council');
-    if (active !== record.kind) filter = '';
-    active = record.kind;
+    if (active !== 'review') {
+      if (active !== record.kind) filter = '';
+      active = record.kind;
+    }
     closeModal();
     render();
     showToast(message);
@@ -449,7 +495,7 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
         const draft = readForm(form);
         if (!draft.title) throw new Error('제목을 먼저 입력해주세요.');
         if (formKind === 'post') {
-          form.elements.caption.value = postDraft(draft.title,draft.data);
+          form.elements.caption.value = postDraft(draft.title,draft.data,form.elements['caption-mode']?.value);
           previewPost(form,draft);
         } else {
           const ideas = eventIdeas(draft.title,draft.data);
@@ -459,6 +505,13 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
                 '<div><dt>' + label + '</dt><dd>' + esc(value) + '</dd></div>').join('') +
               '</dl>' + action('idea','이 아이디어 담기','data-idea-index="' + index + '"') + '</article>').join('') + '</div>';
         }
+      }
+      if (ops === 'copy-caption') {
+        const value = form.elements.caption.value.trim();
+        if (!value) throw new Error('복사할 게시 문구를 먼저 작성해주세요.');
+        if (!navigator.clipboard?.writeText) throw new Error('이 주소에서는 자동 복사를 지원하지 않아요. 게시 문구를 선택해 복사해주세요.');
+        await navigator.clipboard.writeText(value);
+        showToast('게시 문구를 복사했어요.');
       }
       if (ops === 'idea') {
         const draft = readForm(form);
@@ -480,7 +533,8 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
         if (form.dataset.dirty === 'true') throw new Error('변경 내용을 저장한 뒤 상태를 바꿔주세요.');
         button.disabled = true;
         try {
-          const record = await api('/api/council/' + current.id + '/status', { method:'PATCH', body:{ status, version:current.version } });
+          const note = form.elements['review-note']?.value.trim();
+          const record = await api('/api/council/' + current.id + '/status', { method:'PATCH', body:{status,version:current.version,note} });
           await reload(record, '상태를 변경했습니다.');
           if (record.notion_status === 'queued') followDelivery(record);
         } finally { button.disabled = false; }
@@ -491,11 +545,18 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
   });
 
   document.addEventListener('input', event => {
+    if (event.target.matches('[data-intake-search]')) {
+      intakeQuery = event.target.value;
+      document.querySelector('.ops-intake').outerHTML = intakeBoard(state.council.filter(row=>row.kind === 'complaint'));
+      return;
+    }
     const form = event.target.closest('#ops-form');
     if (!form) return;
+    if (['review-note','caption-mode','plan-event','report-budget'].includes(event.target.name)) return;
     form.dataset.dirty = 'true';
     refreshTotals(form);
     documentPreview(form);
+    refreshOperatingFacts(form);
     if (formKind === 'post') previewPost(form, readForm(form));
   });
 
@@ -519,5 +580,5 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     if (event.target.open && event.target.closest('.ops-local-preview')) updateReceipts().catch(error => fail(null,error));
   },true);
 
-  return { view, submit, reset() { active = ''; filter = ''; bridge = null; receipts = []; clearTimeout(bridgeTimer); clearTimeout(receiptTimer); } };
+  return { view, submit, reset() { active = ''; filter = ''; intakeQuery = ''; bridge = null; receipts = []; clearTimeout(bridgeTimer); clearTimeout(receiptTimer); } };
 }

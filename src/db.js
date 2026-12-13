@@ -71,6 +71,10 @@ export function openDatabase(path = process.env.DATABASE_PATH || './data/campush
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_council_department ON council_records(department_id, kind, id);
+    CREATE TABLE IF NOT EXISTS council_review_notes (
+      record_id INTEGER PRIMARY KEY REFERENCES council_records(id) ON DELETE CASCADE,
+      note TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS notion_deliveries (
       record_id INTEGER PRIMARY KEY REFERENCES council_records(id) ON DELETE CASCADE,
       destination TEXT NOT NULL,

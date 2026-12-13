@@ -4,7 +4,7 @@ import { openDatabase } from '../src/db.js';
 import { seed } from '../scripts/seed.js';
 import * as council from '../src/council.js';
 import { budgetCsv, notionCsv, wordExport } from '../src/council-exports.js';
-import { budgetTotals } from '../public/council-tools.js';
+import { budgetTotals, operatingFacts } from '../public/council-tools.js';
 
 async function fixture(t) {
   const db = openDatabase(':memory:');
@@ -62,4 +62,36 @@ test('Notion CSV는 완료된 공유용 요약만 담고 스프레드시트 수�
   assert.match(output,/"'=2\+2"/);
   assert.doesNotMatch(output,/분리수거 표시|이용시간 문의|내부 접수 내용/);
   assert.throws(() => notionCsv(db,user('pr')), { status:403 });
+});
+
+test('집행부 검토 의견은 보완과 재검토 사이에 유지되고 다른 국은 열 수 없다', async t => {
+  const { db,user } = await fixture(t);
+  const owner = user('partnership');
+  const executive = user('president');
+  const draft = council.records(db,owner).find(item=>item.kind === 'letter');
+  const queued = council.changeStatus(db,owner,draft.id,{status:'review',version:draft.version});
+  assert.throws(()=>council.changeStatus(db,executive,draft.id,{status:'draft',version:queued.version,note:'가'.repeat(1001)}),{status:422});
+  assert.equal(council.getRecord(db,owner,draft.id).status,'review');
+  const returned = council.changeStatus(db,executive,draft.id,{status:'draft',version:queued.version,note:'회신 기한을 날짜로 명시해주세요.'});
+  assert.equal(council.records(db,owner).find(item=>item.id === draft.id).review_note,returned.review_note);
+  assert.throws(()=>council.getRecord(db,user('policy'),draft.id),{status:403});
+  const submitted = council.changeStatus(db,owner,draft.id,{status:'review',version:returned.version});
+  assert.equal(submitted.review_note,returned.review_note);
+  const approved = council.changeStatus(db,executive,draft.id,{status:'done',version:submitted.version,note:'협조 공문 발송 준비를 승인했습니다.'});
+  assert.equal(approved.review_note,'협조 공문 발송 준비를 승인했습니다.');
+});
+
+test('정책 지표와 복지 수요를 검증하고 데이터가 없는 예전 기록도 계산한다', async t => {
+  const { db,user } = await fixture(t);
+  const policy = user('policy');
+  assert.throws(()=>council.createRecord(db,policy,{kind:'policy',title:'예시 정책',data:{baseline:'4.123'}}),{status:422});
+  const proposal = council.createRecord(db,policy,{kind:'policy',title:'예시 정책',data:{baseline:'45.5',target:'60'}});
+  assert.deepEqual(operatingFacts('policy',proposal.data),[['현재값','45.5'],['목표값','60'],['목표 − 현재','14.5']]);
+  const welfare = user('welfare');
+  const old = council.records(db,welfare).find(item=>item.kind === 'welfare');
+  assert.equal(operatingFacts('welfare',old.data).at(-1)[1],'미입력');
+  assert.throws(()=>council.createRecord(db,welfare,{kind:'welfare',title:'지원 사업',data:{demand:'20',supply:'-1'}}),{status:422});
+  const program = council.updateRecord(db,welfare,old.id,{title:old.title,version:old.version,data:{...old.data,demand:'35',supply:'20'}});
+  assert.equal(program.data.quantity,old.data.quantity);
+  assert.deepEqual(operatingFacts('welfare',program.data).at(-1),['예상 미지원','15명']);
 });

@@ -1,10 +1,12 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { transaction } from './db.js';
 import { AppError, now, requireStaff, text } from './service.js';
-import { tools } from '../public/council-tools.js';
+import { tools, measurementFields } from '../public/council-tools.js';
 import { enqueueNotion } from './notion-sync.js';
 
-const recordSelect = 'SELECT c.*,d.name department,n.state notion_status FROM council_records c JOIN departments d ON d.id=c.department_id LEFT JOIN notion_deliveries n ON n.record_id=c.id';
+const recordSelect = `SELECT c.*,d.name department,n.state notion_status,r.note review_note FROM council_records c
+  JOIN departments d ON d.id=c.department_id LEFT JOIN notion_deliveries n ON n.record_id=c.id
+  LEFT JOIN council_review_notes r ON r.record_id=c.id`;
 
 export function withOffice(db, user) {
   if (!user) return null;
@@ -59,7 +61,17 @@ function whole(value, max, label) {
 
 function clean(kind, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AppError(422, '업무 내용을 입력해주세요.');
-  const data = Object.fromEntries(tool(kind).fields.map(([key, label]) => [key, text(input[key] ?? '', label, 0, key === 'safeTitle' ? 100 : 1500)]));
+  const data = Object.fromEntries(tool(kind).fields.map(([key,label]) => {
+    const value = text(input[key] ?? '',label,0,key === 'safeTitle' ? 100 : 1500);
+    const measurement = measurementFields[key];
+    if (value && measurement) {
+      const validFormat = measurement.step === '1' ? /^\d+$/.test(value) : /^-?\d+(\.\d{1,2})?$/.test(value);
+      if (!validFormat || Number(value) < measurement.min || Number(value) > measurement.max) {
+        throw new AppError(422,label + '에 올바른 숫자를 입력해주세요.');
+      }
+    }
+    return [key,value];
+  }));
   if (kind !== 'budget') return data;
   if (!Array.isArray(input.lines) || input.lines.length > 30) throw new AppError(422, '회계 항목은 최대 30개까지 추가할 수 있습니다.');
   data.lines = input.lines.map(line => {
@@ -130,6 +142,11 @@ export function changeStatus(db, user, id, input, notionDestination) {
     if (status === 'resolved' && !record.data.next) throw new AppError(422, '처리 결과를 먼저 기록해주세요.');
     db.prepare('UPDATE council_records SET status=?, reviewed_by=?, updated_at=?, version=version+1 WHERE id=?')
       .run(status, record.status === 'review' ? user.id : null, now(), id);
+    if (record.status === 'review') {
+      const note = text(input.note ?? '','검토 의견',0,1000);
+      db.prepare('INSERT INTO council_review_notes(record_id,note) VALUES(?,?) ON CONFLICT(record_id) DO UPDATE SET note=excluded.note')
+        .run(id,note);
+    }
     db.prepare('INSERT INTO audit_logs(actor_id,department_id,action,entity_type,entity_id,detail,created_at) VALUES(?,?,?,?,?,?,?)')
       .run(user.id, record.department_id, 'council.' + status, 'council', id, tool(record.kind).title + ' 상태 변경', now());
     if (status === 'resolved') enqueueNotion(db,notionDestination,record);
