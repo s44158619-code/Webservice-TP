@@ -1,0 +1,161 @@
+# CampusHub
+
+학생회가 행사 모집부터 지원자 관리, 부서 업무까지 한곳에서 이어갈 수 있는 웹서비스입니다. 학우는 행사를 탐색하고 신청 상태를 확인하며, 학생회 구성원은 역할과 소속 부서에 따라 필요한 기능에만 접근합니다.
+
+## 핵심 사용자 흐름
+
+- 학우: 회원가입/로그인 → 행사 탐색 → 참가 신청 → 승인 상태 확인 → 필요 시 신청 취소
+- 부서장: 행사 초안 작성 → 모집 시작 → 지원자 승인/미선발 → 모집 마감 → 출석 확인 → 행사 완료
+- 부서원: 배정된 업무 확인 → 진행 시작 → 검토 요청
+- 부서장/관리자: 업무 등록 및 배정 → 검토 반려 또는 완료 승인
+- 총관리자: 전체 부서 조회와 사용자 역할/소속 변경
+
+상태 변경은 서버에서 로그인, 역할, 소속 부서, 현재 상태, 데이터 버전을 순서대로 검증합니다. 여러 데이터를 함께 변경하는 취소 처리와 활동 기록은 트랜잭션으로 묶었습니다.
+
+## 기술 구성
+
+- 화면: Vanilla HTML, CSS, JavaScript (빌드 단계 없음)
+- 서버: Node.js 24 내장 HTTP 서버
+- 데이터베이스: Node.js 내장 SQLite (`node:sqlite`)
+- 인증: scrypt 비밀번호 해시, 무작위 세션 토큰, HttpOnly/SameSite 쿠키
+- 테스트: Node.js 내장 Test Runner
+
+외부 패키지가 없어 `npm install` 없이 실행할 수 있습니다.
+
+## 로컬 실행
+
+Node.js 24.11 이상이 필요합니다.
+
+```bash
+cp .env.example .env
+# .env의 SEED_PASSWORD를 8자 이상의 테스트 비밀번호로 변경
+npm run seed
+npm start
+```
+
+브라우저에서 `http://127.0.0.1:3000`에 접속합니다. 최초 시드가 생성한 역할별 이메일과 공통 비밀번호는 Git에서 제외되는 `.local/accounts.json`에서 확인할 수 있습니다.
+
+이미 `data/campushub.sqlite`가 있다면 시드 명령은 기존 데이터를 보호하기 위해 중단됩니다. 새로 시작할 때는 기존 DB를 별도 보관한 뒤 실행하세요.
+
+## 국별 운영 워크스페이스
+
+집행부 3인(총학생회장·부총학생회장·중앙집행위원장)은 8개 국의 기록을 열고 검토 요청을 승인하거나 수정을 요청할 수 있습니다. 국장은 소속 국의 기록을 작성합니다. 기존 행사 모집과 업무 보드는 워크스페이스에서 사용할 수 있습니다.
+
+| 담당 | 도구 | 산출물 또는 상태 |
+| --- | --- | --- |
+| 기획국 | 사업 기획안 | Word, 집행부 검토 |
+| 대외협력국 | 협조 공문 | 수신·요청·회신 기한을 담은 Word |
+| 문화예술국 | 행사 아이디어 | 참여형·공연형·전시형 제안 |
+| 사무국 | 예산·회계 및 사업보고 | 수량×단가, 수입·지출, 증빙 참조, Word·CSV |
+| 소통운영국 | 민원 트래커 | 신규 → 처리 중 → 처리 완료, 공유용 Notion CSV |
+| 정책국 | 정책 제안 | 근거·협의 대상·성과 지표, Word |
+| 학생복지국 | 복지 프로그램 | 지원 조건·운영 규모·신청 방법, Word |
+| 홍보국 | 홍보 스튜디오 | 행사 데이터 기반 문구와 Figma 가져오기용 JSON |
+
+초기 버전 DB가 이미 있다면 새 예시 환경에 별도 파일 경로를 지정하세요. PowerShell 예시입니다.
+
+```powershell
+$env:DATABASE_PATH = './data/council-demo.sqlite'
+$env:PORT = '3108'
+$env:PUBLIC_ORIGIN = 'http://127.0.0.1:3108'
+npm run seed
+npm start
+```
+
+### 외부 도구 연결
+
+- **Google Forms**는 별도 테스트 폼의 제목·내용·분류 문항을 사용합니다. JCloud HTTPS 주소를 준비한 뒤 `FORMS_ID`와 24자 이상 무작위 `FORMS_WEBHOOK_SECRET`을 서버에 설정합니다. 폼에 [Apps Script](integrations/google-forms.gs)를 추가하고, 스크립트 속성의 `CAMPUSHUB_ORIGIN`에 JCloud 접속 주소를, `CAMPUSHUB_FORMS_SECRET`에 같은 연결 키를 넣습니다. `installCampusHubTrigger`를 한 번 실행하고 허용된 테스트 응답자로 제출하세요. 소통운영국의 **새 접수 확인**으로 목록을 갱신할 수 있습니다. 반복 전송은 응답 ID로 중복 방지합니다.
+- **Notion**은 비공개 테스트 DB에 `공유용 제목`(제목)과 `공유용 요약`(텍스트) 두 속성을 만들고, 페이지 생성 권한이 있는 Notion 내부 통합을 해당 DB에 연결합니다. 서버에 `NOTION_TOKEN`과 `NOTION_DATA_SOURCE_ID`를 함께 설정하면, 이후 두 공유 항목을 채워 **처리 완료**하는 건을 자동으로 전송합니다. 접수 원문, 담당 부서, 접수 번호는 API 전송에 포함되지 않습니다. 기존 처리 완료 건은 소급 전송하지 않습니다. 권한 등으로 요청이 거절되면 원인을 해결하고 CampusHub에서 다시 보낼 수 있습니다. 전송 여부가 불확실하면 중복 방지를 위해 먼저 테스트 DB를 확인하세요. **Notion용 CSV**도 별도로 사용할 수 있습니다.
+- **Figma**는 새 테스트 Design 파일과 개발 플러그인을 사용합니다. Figma에서 새 개발 플러그인을 생성한 후 발급된 ID를 [manifest 템플릿](integrations/figma/manifest.template.json)에 넣고 같은 폴더에 `manifest.json`으로 저장합니다. 이 파일을 Development의 Import plugin from manifest로 선택하세요. 홍보 스튜디오에서 저장한 JSON을 플러그인으로 불러오면 제목·일정·참여 안내·장식이 편집 가능한 레이어로 만들어집니다. Figma에서 Noto Sans KR Regular를 사용할 수 있어야 합니다.
+
+## 테스트
+
+### 민원 접수와 Notion 전송 로컬 시연
+
+`npm run demo:complaints`를 실행하고 `http://127.0.0.1:3111/`에서 `communication@campushub.test` / `CampusDemo!2026`으로 로그인합니다. **합성 응답 접수**로 예시를 만든 뒤 담당 부서, 조치 결과, 공유용 제목과 요약을 저장하고 **처리 시작 → 처리 완료**로 이동합니다. **모의 수신함**에서 Notion API용으로 전달된 제목과 요약을 확인할 수 있습니다. 시연은 전용 SQLite 파일과 루프백 서버를 쓰며 실제 Google Forms·Notion으로 데이터를 전송하지 않습니다.
+
+### Figma 테스트 파일에서 카드 바로 생성
+
+Figma 데스크톱의 전용 테스트 Design 파일에서 페이지 이름을 `CampusHub 테스트`로 지정합니다. Figma가 생성한 개발 플러그인 manifest의 ID를 이 저장소의 manifest 템플릿에 적용해 불러온 뒤, 그 페이지에서 실행합니다.
+
+```powershell
+$env:HOST = '127.0.0.1'
+$env:PORT = '3109'
+$env:PUBLIC_ORIGIN = 'http://127.0.0.1:3109'
+$env:FIGMA_PREVIEW = 'true'
+$env:DATABASE_PATH = './data/council-preview.sqlite'
+npm start
+```
+
+홍보국장으로 로그인 후 **홍보 스튜디오 → 새로 작성 → Figma 테스트 연결**을 누릅니다. 표시된 코드(20분 유효)를 **CampusHub Card Studio**에 한 번 입력하고 플러그인을 열어 둔 상태에서 모집 중인 행사를 고릅니다. 표지와 참여 안내 프레임이 별도로 생성되며 각 텍스트가 편집 가능한 레이어로 들어갑니다. 연결 전에 선택한 행사는 **선택한 행사 보내기**로 전송합니다. **예시 카드뉴스 3종 만들기**는 같은 테스트 페이지에 편집 가능한 프레임 6장을 생성합니다.
+
+이 연결은 위의 루프백 주소에서만 활성화됩니다. 카드 생성 결과는 앱에서 확인할 수 있고, 같은 연결에서 같은 행사를 다시 골라도 편집 중인 카드에 덮어쓰지 않습니다.
+
+### 자동 테스트
+
+```bash
+npm test
+```
+
+테스트는 메모리 DB를 사용하며 행사 중복 신청, 타 부서 접근, 정원 초과 승인, 업무 상태 권한, 동시 수정 충돌을 검증합니다.
+
+## 환경변수
+
+| 이름 | 설명 | 예시 |
+| --- | --- | --- |
+| `HOST` | 서버 바인딩 주소 | 로컬 `127.0.0.1`, JCloud `0.0.0.0` |
+| `PORT` | 서비스 포트 | `3000` |
+| `DATABASE_PATH` | SQLite 파일 경로 | `./data/campushub.sqlite` |
+| `PUBLIC_ORIGIN` | 브라우저가 접속할 공개 Origin | `https://example.jcloud.ac.kr` |
+| `COOKIE_SECURE` | HTTPS에서만 쿠키를 보낼지 여부 | JCloud HTTPS 사용 시 `true` |
+| `SEED_PASSWORD` | 역할별 테스트 계정의 공통 비밀번호 | 실제 값은 `.env`에만 저장 |
+
+## JCloud 배포
+
+1. GitHub 저장소를 JCloud 서버에 clone합니다.
+2. Node.js 24.11 이상을 준비합니다.
+3. `.env.example`을 `.env`로 복사하고 `HOST=0.0.0.0`, 공개 주소, 포트, 테스트 비밀번호를 설정합니다.
+4. 처음 한 번 `npm run seed`를 실행합니다.
+5. `npm start`로 실행한 뒤 JCloud의 서비스/포트 공개 설정과 HTTPS 프록시를 연결합니다.
+6. 다른 기기에서 공개 주소로 접속해 로그인, 행사 신청, 지원 승인, 업무 상태 변경까지 확인합니다.
+
+프로세스 매니저를 사용하는 경우 시작 명령은 `npm start`입니다. 실제 `.env`, DB 파일, `.local/accounts.json`은 저장소에 커밋하지 않습니다.
+
+## 역할별 테스트 계정
+
+시드가 아래 계정을 생성하며 모든 계정은 `SEED_PASSWORD`의 값을 공통으로 사용합니다.
+
+| 역할 | 이메일 |
+| --- | --- |
+| 총관리자 | `admin@campushub.test` |
+| 기획국장 | `planning@campushub.test` |
+| 기획국원 | `member@campushub.test` |
+| 일반 학우 | `student@campushub.test` |
+| 홍보국장 | `pr@campushub.test` |
+| 홍보국원 | `pr-member@campushub.test` |
+| 총학생회장 · 부총학생회장 · 중앙집행위원장 | `president@campushub.test`, `vice@campushub.test`, `chair@campushub.test` |
+| 대외협력국장 · 문화예술국장 | `partnership@campushub.test`, `culture@campushub.test` |
+| 사무국장 · 소통운영국장 | `office@campushub.test`, `communication@campushub.test` |
+| 정책국장 · 학생복지국장 | `policy@campushub.test`, `welfare@campushub.test` |
+
+제출 온라인 작성란에는 실제 JCloud 주소와 함께 테스트 비밀번호를 적고, 최종 배포 커밋의 SHA를 기재합니다.
+
+## 주요 API
+
+| 기능 | 메서드와 경로 | 권한 |
+| --- | --- | --- |
+| 로그인 | `POST /api/auth/login` | 공개 |
+| 행사 조회 | `GET /api/events` | 공개, 초안은 담당 관리자만 |
+| 행사 생성 | `POST /api/events` | 부서장/관리자 |
+| 행사 상태 변경 | `PATCH /api/events/:id/status` | 담당 부서장/관리자 |
+| 행사 신청 | `POST /api/events/:id/applications` | 로그인 사용자 |
+| 지원자 처리 | `PATCH /api/applications/:id` | 담당 부서장/관리자 |
+| 업무 조회 | `GET /api/tasks` | 학생회 구성원 |
+| 업무 상태 변경 | `PATCH /api/tasks/:id/status` | 담당자 및 부서장/관리자 |
+| 권한 변경 | `PUT /api/users/:id/role` | 총관리자 |
+
+## 알려진 제한사항
+
+- 단일 JCloud 인스턴스와 SQLite 파일을 기준으로 설계했습니다. 여러 서버 인스턴스로 확장할 때는 공유 DB로 전환해야 합니다.
+- 이메일 인증과 비밀번호 재설정은 과제 핵심 범위에서 제외했습니다.
+- 파일 첨부, 외부 알림, 캘린더 연동은 후속 확장 기능입니다.
