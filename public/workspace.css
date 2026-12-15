@@ -76,6 +76,10 @@ main:focus { outline: none; }
 .intake-stage { flex-wrap: wrap; margin: 0 1.35rem .65rem; }
 .ops-intake { align-items: start; }
 .ops-intake:has(.ops-lane:only-child) { grid-template-columns: minmax(0,1fr); }
+.form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.form-stack { grid-template-columns: minmax(0,1fr); }
+.form-grid > *, .form-stack > *, .form-grid label, .form-stack label { min-width: 0; }
+.modal-actions { flex-wrap: wrap; }
 
 [data-theme="dark"] :is(.btn-secondary,.team-guide,.task-card,.member-card,.application-row,.application-summary,.event-card,.event-card .card-body,.activity-panel,
   .ops-dept,.ops-panel,.ops-row,.ops-lane,.ops-actions button,.membership-row,.membership-flow li,.empty-state,.journey-list,.workspace-panel) {
@@ -125,6 +129,8 @@ main:focus { outline: none; }
   .intake-controls,.intake-overview,.intake-stage { margin-inline: .75rem; }
   .intake-overview > div { padding: .5rem; min-width: 0; }
   .intake-overview strong,.intake-overview span { font-size: .7rem; overflow-wrap: anywhere; }
+  .form-grid { grid-template-columns: minmax(0,1fr); }
+  .modal-actions .btn { white-space: normal; }
   .modal-head { position: sticky; top: 0; z-index: 1; background: var(--surface); border-bottom: 1px solid var(--line); }
   dialog { max-height: calc(100dvh - 1rem); }
 }
