@@ -93,7 +93,7 @@ npm start
 
 HTTPS에서 사용하려면 `PUBLIC_ORIGIN`을 실제 접속 주소로, `FIGMA_PREVIEW=true`로, `FIGMA_PLUGIN_ID`를 등록한 개발 플러그인의 숫자 ID로 설정합니다. **Figma 플러그인 ZIP**을 내려받아 압축을 풀고 Figma 데스크톱에서 `manifest.json`을 불러옵니다. **연결 코드 만들기**에서 발급한 코드를 **CampusHub Card Studio**에 입력한 뒤, 웹에서 **Figma로 카드 2장 보내기**를 누릅니다. 표지와 참여 안내가 각각 편집 가능한 프레임으로 만들어집니다. 플러그인을 연결할 수 없는 환경에서는 **Figma 카드 데이터 저장**과 플러그인의 JSON 가져오기를 사용할 수 있습니다.
 
-이 연결은 위의 루프백 주소에서만 활성화됩니다. 카드 생성 결과는 앱에서 확인할 수 있고, 같은 연결에서 같은 행사를 다시 골라도 편집 중인 카드에 덮어쓰지 않습니다.
+위 PowerShell 예시는 루프백용입니다. JCloud에서는 등록한 공개 HTTPS 주소를 사용합니다. 카드 생성 결과는 앱에서 확인할 수 있고, 같은 연결에서 같은 행사를 다시 골라도 편집 중인 카드에 덮어쓰지 않습니다.
 
 ### 자동 테스트
 
@@ -116,9 +116,11 @@ npm test
 
 ## JCloud 배포
 
+과제 평가용 [CampusHub 공개 HTTPS 주소](https://campushub-202212953.tailf5edbc.ts.net/)는 Ubuntu 24.04 JCloud 인스턴스에서 실행됩니다. 이 배포는 systemd로 앱을 시작하고, Tailscale Funnel이 공개 HTTPS를 VM의 `127.0.0.1:3000`에 연결합니다. [배포 상태](https://campushub-202212953.tailf5edbc.ts.net/api/health)에서 API와 DB 응답을 확인할 수 있습니다.
+
 1. GitHub 저장소를 JCloud 서버에 clone합니다.
 2. Node.js 24.11 이상을 준비합니다.
-3. `.env.example`을 `.env`로 복사하고 `HOST=0.0.0.0`, 공개 주소, 포트, 테스트 비밀번호를 설정합니다.
+3. `.env.example`을 `.env`로 복사합니다. 같은 VM에서 HTTPS 프록시를 실행할 때는 `HOST=127.0.0.1`, `PORT=3000`, 실제 공개 주소인 `PUBLIC_ORIGIN`, `COOKIE_SECURE=true` 및 시드용 테스트 비밀번호를 설정합니다.
 4. 처음 한 번 `npm run seed`를 실행합니다.
 5. `npm start`로 실행한 뒤 JCloud의 서비스/포트 공개 설정과 HTTPS 프록시를 연결합니다.
 6. 다른 기기에서 공개 주소로 접속해 로그인, 행사 신청, 지원 승인, 업무 상태 변경까지 확인합니다.
@@ -153,7 +155,7 @@ npm test
 | 정책국장 | `policy@campushub.test` |
 | 학생복지국장 | `welfare@campushub.test` |
 
-제출 온라인 작성란에는 실제 JCloud 주소와 함께 테스트 비밀번호를 적고, 최종 배포 커밋의 SHA를 기재합니다.
+JCloud 테스트 비밀번호는 LMS 제출란에서 확인할 수 있습니다. [구현 및 검증 보고서](docs/report.pdf)와 [시연 영상 대본](docs/demo-timeline.md)을 참조하세요.
 
 ### 국원 가입 시연
 
