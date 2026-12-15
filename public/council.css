@@ -124,6 +124,19 @@
 .ops-poster strong { font-size: 1.65rem; line-height: 1.25; }
 .ops-poster p { margin: 0; color: #e5eee9; }
 .ops-poster span { font-size: .9rem; }
+.ops-card-previews { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.ops-card-previews .ops-poster { aspect-ratio: 4 / 5; align-content: start; border-right-color: var(--card-accent,#d9f06b); margin-top: .75rem; }
+.ops-poster.tone-cinema { background:#27203c; --card-accent:#ffb6d5; }
+.ops-poster.tone-workshop { background:#6e382c; --card-accent:#f9a879; }
+.ops-poster.tone-reference { background:#17201f; }
+.ops-card-previews .ops-poster small { color:#fff; font-weight:800; }
+.ops-card-details dl { display:grid; gap:.5rem; margin:0; }
+.ops-card-details dt { color:#d9f06b; font-size:.75rem; font-weight:800; }
+.ops-card-details dd { margin:0; font-size:.85rem; }
+.ops-palette { display:flex; gap:.45rem; flex-wrap:wrap; }
+.ops-palette button { border-left:.75rem solid var(--swatch); }
+.ops-palette button[aria-pressed=true] { outline: 2px solid var(--green); }
+@media (max-width:560px) { .ops-card-previews { grid-template-columns:1fr; } }
 @media (max-width: 1000px) { .ops-depts { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 680px) {
   .ops-hero { min-height: 180px; }

@@ -11,28 +11,37 @@ const examples = [
   { id:'sample-workshop', theme:'workshop', title:'아이디어를\n행사로 만드는 법', date:'12월 18일 금요일 · 오후 6시', place:'세미나실 B', deadline:'12월 16일 수요일 · 오후 6시', department:'기획국', action:'CampusHub에서 워크숍 신청', teaser:'아이디어를 고르고, 팀을 만들고,\n첫 운영안을 써보는 90분.' },
 ];
 
-figma.showUI(__html__, { width: 360, height: 260 });
+figma.showUI(__html__, { width: 390, height: 315 });
 
 let token;
+let origin;
 let targetPage;
 let busy = false;
 const finished = new Map();
 
 async function bridge(action, data = {}) {
-  const response = await fetch('http://localhost:3109/api/integrations/figma/plugin', {
+  const response = await fetch(origin + '/api/integrations/figma/plugin', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     body: JSON.stringify({ action, ...data }),
   });
   const result = await response.json();
   if (!response.ok) {
-    if (response.status === 401) token = null;
+    if (response.status === 401) {
+      token = null;
+      figma.ui.postMessage({disconnected:true});
+    }
     throw new Error(result.error || 'CampusHub에 연결할 수 없습니다.');
   }
   return result;
 }
 
 function validate(input) {
+  if (input?.version === 2 && typeof input.title === 'string' && input.title.trim() &&
+      input.title.length <= 100 && Object.hasOwn(themes,input.theme) &&
+      (!input.color || (typeof input.color === 'string' && /^#[0-9a-f]{6}$/i.test(input.color))) &&
+      ['date','place','deadline','audience','action','teaser'].every(key =>
+        typeof input[key] === 'string' && input[key].length <= 180)) return input;
   if (input?.version !== 1 || typeof input.title !== 'string' || !input.title.trim() || input.title.length > 100 ||
       !Array.isArray(input.details) || input.details.length > 3 || input.details.some(value => typeof value !== 'string' || value.length > 1500) ||
       typeof input.action !== 'string' || input.action.length > 1500) {
@@ -129,7 +138,12 @@ async function createCards(page, draft, pos) {
   const {font,bold} = await loadFonts();
   const inferred = draft.title.includes('영화') || draft.title.includes('필름') ? 'cinema' : draft.title.includes('모집') ? 'recruit' : 'workshop';
   const kind = Object.hasOwn(themes,draft.theme) ? draft.theme : inferred;
-  const theme = themes[kind];
+  const theme = {...themes[kind]};
+  if (draft.color && /^#[0-9a-f]{6}$/i.test(draft.color)) {
+    const rgb = draft.color.slice(1).match(/../g).map(part => Number.parseInt(part,16));
+    const muted = factor => '#' + rgb.map(value=>Math.round(value*factor).toString(16).padStart(2,'0')).join('');
+    Object.assign(theme,{background:'#17201F',ink:'#FFFFFF',accent:'#FFFFFF',graphic:draft.color,panel:muted(.42)});
+  }
   const x = pos?.x ?? page.children.reduce((right,node) => Math.max(right,node.x + node.width + 100),0);
   const y = pos?.y ?? 0;
   const name = draft.title.replaceAll('\n',' ');
@@ -151,7 +165,7 @@ async function createCards(page, draft, pos) {
     label(details,bold,'행사 제목',name,34,theme.accent,82,84,916,62);
     shape(details,'상단 구분선',82,152,916,2,theme.ink,{opacity:.35});
     label(details,bold,'제목','참여 안내',98,theme.ink,76,203,920,130);
-    const facts = [['일시',draft.date],['장소',draft.place],['신청 마감',draft.deadline],['담당',draft.department]].filter(([,value])=>value);
+    const facts = [['일시',draft.date],['장소',draft.place],['신청 마감',draft.deadline],['대상',draft.audience],['담당',draft.department]].filter(([,value])=>value).slice(0,4);
     facts.forEach(([key,value],index) => {
       const at = 391 + index * 146;
       label(details,bold,key,key,31,theme.accent,82,at,220,55);
@@ -159,8 +173,9 @@ async function createCards(page, draft, pos) {
       shape(details,key + ' 구분선',82,at+112,916,2,theme.ink,{opacity:.23});
     });
     if (draft.action) {
+      const usesDarkText = draft.color || kind === 'recruit' || kind === 'cinema';
       const fill = kind === 'recruit' ? theme.ink : theme.accent;
-      const text = kind === 'recruit' ? theme.background : kind === 'cinema' ? theme.background : '#FFFFFF';
+      const text = usesDarkText ? theme.background : '#FFFFFF';
       shape(details,'참여 방법 배경',82,1109,916,145,fill,{radius:24});
       label(details,bold,'신청 방법',draft.action,42,text,114,1154,847,78);
     }
@@ -194,7 +209,7 @@ figma.ui.onmessage = async message => {
   try {
     if (message.type === 'import') {
       const draft = validate(JSON.parse(message.source));
-      await createCards(figma.currentPage,{...draft,date:draft.details.join('\n')});
+      await createCards(figma.currentPage,draft.version === 2 ? draft : {...draft,date:draft.details.join('\n')});
       figma.closePlugin('편집 가능한 카드뉴스를 추가했습니다.');
     }
     if (message.type === 'connect') {
@@ -202,10 +217,14 @@ figma.ui.onmessage = async message => {
       if (!page.name.startsWith('CampusHub 테스트')) {
         throw new Error('새 테스트 파일에서 페이지 이름을 CampusHub 테스트로 지정한 뒤 연결해주세요.');
       }
+      if (typeof message.origin !== 'string' || !/^(https:\/\/[a-z0-9.-]+(?::\d+)?|http:\/\/(localhost|127\.0\.0\.1):3109)$/i.test(message.origin)) {
+        throw new Error('CampusHub 연결 주소를 확인해주세요.');
+      }
+      origin = message.origin;
       const result = await bridge('connect',{code:message.code});
       token = result.token;
       targetPage = page;
-      figma.ui.postMessage({ connected:true, status:'연결 완료. CampusHub에서 행사를 고르세요.' });
+      figma.ui.postMessage({ connected:true, status:'연결 완료. CampusHub에서 카드 초안을 보내세요.' });
     }
     if (message.type === 'examples') {
       const page = figma.currentPage;

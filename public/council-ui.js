@@ -1,4 +1,5 @@
 import { tools, offices, documentKinds, statusNames, budgetTotals, eventIdeas, postDraft, measurementFields, operatingFacts, letterSections } from './council-tools.js';
+import { cardLayout, cardLayouts, colorHex, paletteFromPixels } from './figma-card.js';
 
 const money = amount => new Intl.NumberFormat('ko-KR').format(amount) + '원';
 const editableStatuses = ['draft', 'new', 'assigned'];
@@ -34,7 +35,7 @@ const fieldHints = {
   report:{ results:'운영 횟수, 참여 인원, 확인한 결과',followup:'다음 운영에서 바꿀 사항과 확인 방법' },
   policy:{ evidence:'출처, 확인 날짜, 표본 범위와 주요 관찰 결과',metric:'예시 · 이용시간을 확인할 수 있는 공간 수',pilot:'측정 날짜, 대상 범위, 같은 기준으로 재는 방법' },
   welfare:{ eligibility:'지원 대상과 우선순위의 기준',contingency:'예시 · 대기 순번 안내, 미수령분 재배정 시점' },
-  post:{ action:'신청 경로와 마감 시각' },
+  post:{ action:'신청 경로와 마감 시각', referenceBrief:'예: 레트로 영화 포스터, 보라색 #8458AF, 큼직한 제목', teaser:'예: 스크린을 함께 밝힐 저녁' },
 };
 
 export function councilUi({ state, api, esc, render, openModal, closeModal, modalHeader, showToast }) {
@@ -48,7 +49,6 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
   let receipts = [];
   let intakeQuery = '';
   const bridgeUrl = '/api/integrations/figma/session';
-  const bridgeEnabled = ['127.0.0.1:3109','localhost:3109'].includes(location.host);
   const available = () => Object.entries(tools).filter(([, meta]) => state.user?.office || state.user?.department_name === meta.department);
   const canEdit = kind => state.user?.role === 'manager' && state.user.department_name === tools[kind]?.department;
   const localPreview = () => state.user?.complaint_preview && canEdit('complaint');
@@ -227,6 +227,12 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
       ? (transitions[record.status] || []).map(([status,label]) => action('status',label,'data-status="' + status + '"',true)).join('')
       : '';
     const field = ([key,label]) => {
+      if (key === 'designLayout') {
+        const options = Object.entries({auto:'레퍼런스에 맞춰 선택',...cardLayouts});
+        return '<label>' + label + '<select name="' + key + '"' + (edit ? '' : ' disabled') + '>' +
+          options.map(([value,title])=>'<option value="' + value + '"' + (value === data[key] ? ' selected' : '') + '>' + title + '</option>').join('') +
+          '</select></label>';
+      }
       const protectedBody = key === 'body' && record?.source === 'Google Forms';
       const measurement = measurementFields[key];
       if (measurement) {
@@ -236,7 +242,7 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
       }
       const hint = fieldHints[kind]?.[key];
       return '<label' + (key === 'body' ? ' class="span-2"' : '') + '>' + label + '<textarea name="' + key + '" rows="' +
-        (key === 'body' ? 4 : 2) + '" maxlength="' + (key === 'safeTitle' ? 100 : 1500) +
+        (key === 'body' ? 4 : 2) + '" maxlength="' + ({safeTitle:100,teaser:120,designColor:7}[key] || 1500) +
         '"' + (hint ? ' placeholder="' + esc(hint) + '"' : '') + (protectedBody ? ' readonly' : readonly) + '>' +
         esc(data[key] || '') + '</textarea></label>';
     };
@@ -253,6 +259,7 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
       (edit ? action('add-line','항목 추가') : '') + '</div><div data-ops-totals></div><div class="ops-lines">' +
       (data.lines || []).map(rowFields).join('') + '</div></section>' : '';
     const captionMode = kind === 'post' && edit ? '<label>문구 유형<select name="caption-mode"><option value="announcement">모집 안내</option><option value="reminder">일정 리마인드</option></select></label>' : '';
+    const reference = kind === 'post' && edit ? '<label class="span-2">참고 이미지에서 색상 추출<input name="reference-image" type="file" accept="image/png,image/jpeg,image/webp"><small>이미지는 브라우저에서만 분석하고 선택한 색상만 저장합니다.</small></label><div class="ops-palette span-2" data-reference-palette aria-live="polite"></div>' : '';
     const creative = ['post','idea'].includes(kind) ? '<section class="ops-spread span-2"><div class="ops-actions">' + captionMode +
       (edit ? action('compose',kind === 'post' ? '게시 문구 만들기' : '아이디어 비교하기') : '') +
       (kind === 'post' ? action('copy-caption','게시 문구 복사') + action('figma','Figma 카드 데이터 저장') : '') +
@@ -282,11 +289,13 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     const events = kind === 'post' && !record && edit ? state.events.filter(event => event.status === 'open' && Date.parse(event.deadline) > Date.now()) : [];
     const eventPicker = events.length ? '<label class="span-2">모집 중인 행사에서 가져오기<select name="source-event"><option value="">행사 선택</option>' +
       events.map(event => '<option value="' + event.id + '">' + esc(event.title) + '</option>').join('') + '</select></label>' : '';
-    const pairing = eventPicker && bridgeEnabled ? '<section class="ops-note span-2"><div class="ops-actions">' +
-      action('figma-connect','Figma 테스트 연결') + action('figma-send','선택한 행사 보내기') + '</div><p data-figma-status role="status"></p></section>' : '';
+    const pairing = kind === 'post' && edit && state.user.figma_bridge ? '<section class="ops-note span-2"><div class="ops-actions">' +
+      (state.user.figma_bundle ? download('/api/integrations/figma/download','Figma 플러그인 ZIP') : '') +
+      action('figma-connect','연결 코드 만들기') + action('figma-send','Figma로 카드 2장 보내기','',true) +
+      '</div><p data-figma-status role="status"></p></section>' : '';
     openModal(modalHeader(meta.department, record ? meta.title + ' 보기' : meta.title + ' 작성', record ? statusNames[record.status] : meta.hint) +
       '<form id="ops-form" class="form-grid">' + timeline + pairing + eventPicker + planImport + reportImport + '<label class="span-2">제목<input name="title" minlength="2" maxlength="100" value="' +
-      esc(record?.title || '') + '" required' + readonly + '></label>' + feedback + fields + budget + creative + paper + review +
+      esc(record?.title || '') + '" required' + readonly + '></label>' + feedback + fields + reference + budget + creative + paper + review +
       '<p class="ops-error span-2" role="alert" hidden></p><div class="modal-actions span-2">' +
       (record && documentKinds.includes(kind) ? download('/api/council/' + record.id + '/docx',kind === 'budget' ? '회계보고서 DOCX' : 'DOCX 다운로드') : '') +
       (record && kind === 'budget' ? download('/api/council/' + record.id + '/csv','예산 CSV') : '') + rowActions +
@@ -297,7 +306,7 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     documentPreview(form);
     refreshOperatingFacts(form);
     if (!edit) form.querySelectorAll('.ops-budget-row input,.ops-budget-row select,.ops-budget-row button').forEach(node => { node.disabled = true; });
-    if (kind === 'post' && record) previewPost(form, readForm(form));
+    if (kind === 'post') previewPost(form, readForm(form));
     if (pairing) watchBridge(form);
   }
 
@@ -305,9 +314,9 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     const status = form.querySelector('[data-figma-status]');
     if (!status) return;
     status.textContent = message || (bridge?.connected
-      ? ({queued:'Figma로 보내는 중',created:'Figma에서 카드뉴스 2장을 편집할 수 있어요.',failed:'Figma 플러그인에 표시된 오류를 확인해주세요.'}[bridge.job?.state] || '연결됐어요. 행사를 고르면 카드가 생성됩니다.')
-      : bridge?.code ? '테스트 파일의 플러그인에 연결 코드 ' + bridge.code + ' 입력 (20분 유효)' : '새 Figma 테스트 파일에서 개발 플러그인을 실행해주세요.');
-    form.querySelector('[data-ops="figma-send"]').disabled = !bridge?.connected;
+      ? ({queued:'Figma로 보내는 중',created:'Figma에서 카드뉴스 2장을 편집할 수 있어요.',failed:'Figma 플러그인에 표시된 오류를 확인해주세요.'}[bridge.job?.state] || '연결됐어요. 초안을 확인한 뒤 Figma로 보내세요.')
+      : bridge?.code ? 'Figma 플러그인에 연결 코드 ' + bridge.code + ' 입력 (20분 유효)' : 'ZIP 압축을 풀고 Figma 데스크톱에서 manifest.json을 불러오세요. CampusHub 테스트 페이지에서 플러그인을 실행합니다.');
+    form.querySelector('[data-ops="figma-send"]').disabled = !bridge?.connected || bridge.job?.state === 'queued';
   }
 
   function watchBridge(form) {
@@ -330,16 +339,31 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
 
   async function sendEvent(form) {
     const id = Number(form.elements.namedItem('source-event')?.value);
-    if (!bridge?.connected || !id) return;
-    const update = await api(bridgeUrl + '/' + bridge.id, {method:'POST', body:{eventId:id}});
+    if (!bridge?.connected) return;
+    const card = cardPayload(form,readForm(form));
+    if (!card.title) throw new Error('카드 제목을 먼저 입력해주세요.');
+    const update = await api(bridgeUrl + '/' + bridge.id, {method:'POST', body:{eventId:id || undefined,card}});
     if (bridge?.id === update.id) bridge = { ...bridge, ...update };
     watchBridge(form);
   }
 
+  function cardPayload(form,{title,data}) {
+    const event = state.events.find(item => item.id === Number(form.elements['source-event']?.value));
+    const brief = data.referenceBrief;
+    const color = colorHex.test(data.designColor) ? data.designColor : brief.match(/#[0-9a-f]{6}\b/i)?.[0] || '';
+    return { version:2,title,date:data.date.slice(0,100),place:data.place.slice(0,120),
+      deadline:event ? dateFormat.format(new Date(event.deadline)) : '',audience:data.audience.slice(0,120),
+      action:data.action.slice(0,180),teaser:data.teaser.slice(0,120),theme:cardLayout(title,brief,data.designLayout),color };
+  }
+
   function previewPost(form, draft) {
-    form.querySelector('[data-ops-preview]').innerHTML = '<article class="ops-poster"><small>캠퍼스 프로그램</small><strong>' +
-      esc(draft.title || '홍보 카드 제목') + '</strong><p>' + esc([draft.data.date,draft.data.place].filter(Boolean).join(' / ')) +
-      '</p><span>' + esc(draft.data.action || '참여 방법을 입력하세요') + '</span></article>';
+    const card = cardPayload(form,draft);
+    const facts = [['일시',card.date],['장소',card.place],['마감',card.deadline],['대상',card.audience]].filter(([,value])=>value);
+    form.querySelector('[data-ops-preview]').innerHTML = '<div class="ops-card-previews"><article class="ops-poster tone-' + card.theme +
+      (card.color ? ' tone-reference" style="--card-accent:' + esc(card.color) : '') + '"><small>' + cardLayouts[card.theme] + '</small><strong>' +
+      esc(card.title || '홍보 카드 제목') + '</strong><p>' + esc(card.teaser || '표지 한 줄을 입력하세요') + '</p></article>' +
+      '<article class="ops-poster ops-card-details"><small>참여 안내</small><dl>' + facts.map(([key,value])=>'<div><dt>' + key +
+      '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl><span>' + esc(card.action || '참여 방법을 입력하세요') + '</span></article></div>';
   }
 
   async function reload(record, message) {
@@ -487,6 +511,14 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
         return;
       }
       if (ops === 'figma-send') { await sendEvent(form); return; }
+      if (ops === 'reference-color') {
+        form.elements.designColor.value = button.dataset.color;
+        form.elements.designColor.dispatchEvent(new Event('input',{bubbles:true}));
+        form.querySelectorAll('[data-ops="reference-color"]').forEach(swatch => {
+          swatch.setAttribute('aria-pressed',String(swatch === button));
+        });
+        return;
+      }
       if (ops === 'add-line' && form.querySelectorAll('.ops-budget-row').length < 30) {
         form.querySelector('.ops-lines').insertAdjacentHTML('beforeend', rowFields());
       }
@@ -521,9 +553,8 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
         showToast('아이디어를 작성란에 담았습니다.');
       }
       if (ops === 'figma') {
-        const { title, data } = readForm(form);
-        if (!title) throw new Error('제목을 먼저 입력해주세요.');
-        const payload = { version: 1, title, details: [data.date,data.place,data.audience].filter(Boolean), action: data.action };
+        const payload = cardPayload(form,readForm(form));
+        if (!payload.title) throw new Error('제목을 먼저 입력해주세요.');
         const url = URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)], { type:'application/json' }));
         const link = document.createElement('a');
         link.href = url; link.download = 'campushub-figma-card.json'; link.click();
@@ -552,7 +583,7 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     }
     const form = event.target.closest('#ops-form');
     if (!form) return;
-    if (['review-note','caption-mode','plan-event','report-budget'].includes(event.target.name)) return;
+    if (['review-note','caption-mode','plan-event','report-budget','reference-image'].includes(event.target.name)) return;
     form.dataset.dirty = 'true';
     refreshTotals(form);
     documentPreview(form);
@@ -560,7 +591,31 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     if (formKind === 'post') previewPost(form, readForm(form));
   });
 
-  document.addEventListener('change', event => {
+  document.addEventListener('change', async event => {
+    if (event.target.name === 'reference-image') {
+      const form = event.target.form;
+      const file = event.target.files[0];
+      if (!file) return;
+      const output = form.querySelector('[data-reference-palette]');
+      try {
+        if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 10*1024*1024) {
+          throw new Error('10MB 이하의 PNG, JPEG, WebP 이미지를 선택해주세요.');
+        }
+        const bitmap = await createImageBitmap(file,{resizeWidth:48,resizeHeight:48});
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 48;
+        const context = canvas.getContext('2d');
+        try { context.drawImage(bitmap,0,0,48,48); }
+        finally { bitmap.close(); }
+        if (event.target.files[0] !== file || !form.isConnected) return;
+        const colors = paletteFromPixels(context.getImageData(0,0,48,48).data);
+        output.innerHTML = colors.map(color=>action('reference-color',color,
+          'data-color="' + color + '" aria-pressed="false" style="--swatch:' + color + '"')).join('');
+        if (!colors.length) { output.textContent = '선명한 색을 찾지 못했어요. 포인트 색상을 직접 입력할 수 있어요.'; return; }
+        output.firstElementChild.click();
+      } catch (error) { fail(form,error); }
+      return;
+    }
     if (event.target.name !== 'source-event') return;
     const source = state.events.find(item => item.id === Number(event.target.value));
     if (!source) return;
@@ -573,7 +628,6 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     form.elements.caption.value = postDraft(draft.title,draft.data);
     form.dataset.dirty = 'true';
     previewPost(form,draft);
-    if (bridgeEnabled && bridge?.connected) sendEvent(form).catch(error => fail(form,error));
   });
 
   document.addEventListener('toggle',event => {

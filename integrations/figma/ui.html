@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko"><meta charset="utf-8">
 <style>body{margin:20px;font:14px system-ui,sans-serif;color:#23483d}h1{font-size:17px;margin:0 0 12px}p{line-height:1.45}#error{color:#962e28}</style>
-<h1>CampusHub 카드뉴스 연결</h1>
+<h1 id="studio" data-origin="http://localhost:3109">CampusHub 카드뉴스 연결</h1>
 <p>새 파일의 페이지 이름을 <b>CampusHub 테스트</b>로 바꾼 뒤 홍보 스튜디오의 코드를 입력하세요.</p>
 <form id="pair"><input id="code" aria-label="연결 코드" maxlength="19" autocomplete="off" required><button>연결</button></form>
 <p id="status" role="status"></p>
@@ -14,13 +14,14 @@
 const file = document.querySelector('#file');
 const error = document.querySelector('#error');
 const status = document.querySelector('#status');
+const studio = document.querySelector('#studio');
 const send = pluginMessage => window.parent.postMessage({pluginMessage},'*');
 let polling;
 document.querySelector('#examples').onclick = () => send({type:'examples'});
 document.querySelector('#pair').onsubmit = event => {
   event.preventDefault();
   error.textContent = '';
-  send({type:'connect',code:document.querySelector('#code').value.replace(/[\s-]/g,'')});
+  send({type:'connect',origin:studio.dataset.origin,code:document.querySelector('#code').value.replace(/[\s-]/g,'')});
 };
 file.onchange = async () => {
   const selected = file.files[0];
@@ -32,6 +33,11 @@ file.onchange = async () => {
 window.onmessage = event => {
   const message = event.data?.pluginMessage;
   if (message?.error) error.textContent = message.error;
+  if (message?.disconnected) {
+    clearInterval(polling);
+    status.textContent = '';
+    document.querySelector('#pair').hidden = false;
+  }
   if (message?.status) { status.textContent = message.status; error.textContent = ''; }
   if (message?.connected) {
     document.querySelector('#code').value = '';

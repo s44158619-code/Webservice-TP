@@ -7,7 +7,7 @@ export const tools = {
   complaint: { department: '소통운영국', title: '민원 트래커', hint: '접수 원문을 내부에서 처리하고 검토한 요약을 공유합니다.', fields: [['category','분류'],['body','내부 접수 내용'],['owner','담당 부서'],['next','다음 확인일 또는 조치'],['safeTitle','공유용 제목'],['summary','공유용 요약']] },
   policy: { department: '정책국', title: '정책 제안', hint: '근거에서 개선안을 도출하고, 시범 운영 전후를 같은 지표로 비교합니다.', fields: [['problem','현황과 문제'],['evidence','근거 및 검토 자료'],['proposal','개선 제안'],['stakeholders','협의 대상 및 다음 단계'],['metric','확인할 성과 지표'],['baseline','현재값'],['target','목표값'],['pilot','시범 운영 및 측정 시점']] },
   welfare: { department: '학생복지국', title: '복지 프로그램', hint: '예상 신청 인원과 공급량을 비교하고 부족할 때의 운영 기준을 정합니다.', fields: [['eligibility','지원 대상 및 조건'],['quantity','운영 수량·지원 규모'],['demand','예상 신청 인원'],['supply','지원 가능 인원'],['process','신청 및 이용 방법'],['schedule','운영 기간'],['contingency','초과 신청·미수령 대응'],['evaluation','이용 결과 및 개선점']] },
-  post: { department: '홍보국', title: '홍보 스튜디오', hint: '행사 정보로 게시 문구와 Figma 카드 초안을 만듭니다.', fields: [['date','일시'],['place','장소'],['audience','대상'],['action','신청·참여 방법'],['caption','게시 문구']] },
+  post: { department: '홍보국', title: '홍보 스튜디오', hint: '행사 정보와 디자인 레퍼런스로 카드뉴스와 게시 문구를 만드세요.', fields: [['date','일시'],['place','장소'],['audience','대상'],['action','신청·참여 방법'],['referenceBrief','레퍼런스 메모'],['teaser','표지 한 줄'],['designLayout','레이아웃'],['designColor','포인트 색상'],['caption','게시 문구']] },
 };
 
 export const offices = { president: '총학생회장', vice: '부총학생회장', chair: '중앙집행위원장' };
@@ -78,6 +78,6 @@ export function eventIdeas(title, { audience, venue, constraints }) {
 export function postDraft(title, data, mode = 'announcement') {
   const opening = {announcement:title + '에 함께할 분을 기다립니다.', reminder:title + ' 참여 일정을 확인해주세요.'};
   const details = [['일시',data.date],['장소',data.place],['대상',data.audience],['참여',data.action]];
-  return [opening[mode] || opening.announcement, ...details.filter(([,value]) => value)
-    .map(([label,value]) => label + '  ' + (value.length > 300 ? value.slice(0,299) + '…' : value))].join('\n');
+  return [data.teaser,opening[mode] || opening.announcement, ...details.filter(([,value]) => value)
+    .map(([label,value]) => label + '  ' + (value.length > 300 ? value.slice(0,299) + '…' : value))].filter(Boolean).join('\n');
 }

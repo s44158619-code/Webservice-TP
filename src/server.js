@@ -7,11 +7,12 @@ import { hashPassword, verifyPassword, createSession, sessionUser, tokenHash } f
 import * as service from './service.js';
 import * as council from './council.js';
 import * as membership from './member-requests.js';
-import { wordExport, budgetCsv, notionCsv } from './council-exports.js';
+import { wordExport, budgetCsv, notionCsv, zip } from './council-exports.js';
 import { createFigmaPreview } from './figma-preview.js';
 import { notionConfiguration,startNotionSync } from './notion-sync.js';
 
 const publicRoot=fileURLToPath(new URL('../public/',import.meta.url));
+const pluginRoot=new URL('../integrations/figma/',import.meta.url);
 const routes = [
   ['GET', /^\/api\/council$/, council.records],
   ['POST', /^\/api\/council$/, (db,u,p,b) => council.createRecord(db,u,b)],
@@ -52,14 +53,21 @@ async function jsonBody(req) {
 }
 export function makeServer({db=openDatabase(),origin=process.env.PUBLIC_ORIGIN,secure=process.env.COOKIE_SECURE==='true',
   formsSecret=process.env.FORMS_WEBHOOK_SECRET,formId=process.env.FORMS_ID,notion=notionConfiguration(process.env),
-  figmaPreview=process.env.FIGMA_PREVIEW==='true',complaintPreview=null,logger=console}={}) {
+  figmaPreview=process.env.FIGMA_PREVIEW==='true',figmaPluginId=process.env.FIGMA_PLUGIN_ID,complaintPreview=null,logger=console}={}) {
   const attempts=new Map();
-  const handleFigma = figmaPreview ? createFigmaPreview() : null;
+  const handleFigma = figmaPreview ? createFigmaPreview(origin) : null;
+  const figmaBundle = Boolean(handleFigma && /^\d{10,25}$/.test(figmaPluginId || ''));
   const cookieName = complaintPreview ? 'campushub_complaint_demo' : 'campushub_session';
   const cookie=(token,age=28800)=>`${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure?'; Secure':''}`;
   const identify = token => {
     const user = council.withOffice(db,sessionUser(db,token));
-    return user && complaintPreview ? { ...user,complaint_preview:true } : user;
+    if (!user) return user;
+    if (complaintPreview) user.complaint_preview=true;
+    if (handleFigma && user.role==='manager' && user.department_name==='홍보국') {
+      user.figma_bridge=true;
+      user.figma_bundle=figmaBundle;
+    }
+    return user;
   };
   const dummyHash=hashPassword('timing-padding-password-never-an-account');
   const server=createServer(async(req,res)=>{
@@ -78,7 +86,7 @@ export function makeServer({db=openDatabase(),origin=process.env.PUBLIC_ORIGIN,s
       if (!path.startsWith('/api/')) {
         if(req.method!=='GET'&&req.method!=='HEAD')throw new service.AppError(405,'지원하지 않는 요청입니다.');
         const files={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/styles.css':['styles.css','text/css'],'/favicon.svg':['favicon.svg','image/svg+xml'],
-          '/council-ui.js':['council-ui.js','text/javascript'],'/council-tools.js':['council-tools.js','text/javascript'],'/council.css':['council.css','text/css']};
+          '/council-ui.js':['council-ui.js','text/javascript'],'/council-tools.js':['council-tools.js','text/javascript'],'/figma-card.js':['figma-card.js','text/javascript'],'/council.css':['council.css','text/css']};
         const file=files[path];if(!file)throw new service.AppError(404,'페이지를 찾을 수 없습니다.');
         res.writeHead(200,{'Content-Type':`${file[1]}; charset=utf-8`,'Cache-Control':'no-cache'});
         const data=await readFile(resolve(publicRoot,file[0]));res.end(req.method==='HEAD'?undefined:data);return;
@@ -92,6 +100,20 @@ export function makeServer({db=openDatabase(),origin=process.env.PUBLIC_ORIGIN,s
       const user=identify(rawToken);
       if(req.method==='GET'&&path==='/api/health')return send(200,{status:'ok',database:db.prepare('SELECT 1 ok').get().ok===1});
       if(req.method==='GET'&&path==='/api/auth/me')return send(200,{user});
+      if(req.method==='GET'&&path==='/api/integrations/figma/download') {
+        if (!user?.figma_bundle) throw new service.AppError(404,'Figma 플러그인을 내려받을 수 없습니다.');
+        const appOrigin = origin || 'http://localhost:3109';
+        const bundleFiles = ['manifest.template.json','code.js','ui.html'];
+        const [template,code,ui] = await Promise.all(bundleFiles.map(file=>readFile(new URL(file,pluginRoot),'utf8')));
+        const manifest = JSON.parse(template);
+        manifest.id = figmaPluginId;
+        manifest.networkAccess = appOrigin.startsWith('https:')
+          ? {allowedDomains:[appOrigin]} : {allowedDomains:['none'],devAllowedDomains:[appOrigin]};
+        const bundle = zip({'manifest.json':JSON.stringify(manifest,null,2),'code.js':code,
+          'ui.html':ui.replace('data-origin="http://localhost:3109"',`data-origin="${new URL(appOrigin).origin}"`)});
+        res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="CampusHub-Figma.zip"','Cache-Control':'no-store'});
+        return res.end(bundle);
+      }
       const body=await jsonBody(req);
       if(handleFigma && /^\/api\/integrations\/figma\/session(?:\/[a-f0-9-]{36})?$/.test(path)) {
         return send(200,handleFigma(req,res,path,db,user,body));
