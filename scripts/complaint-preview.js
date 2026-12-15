@@ -4,10 +4,12 @@ import { formIntake } from '../src/council.js';
 import { makeServer } from '../src/server.js';
 import { seed } from './seed.js';
 
-const port = 3111;
+const port = Number(process.env.CAMPUSHUB_DEMO_PORT || 3111);
 const host = '127.0.0.1';
-const origin = 'http://' + host + ':' + port;
-const db = openDatabase('./data/complaint-local-demo.sqlite');
+const origin = process.env.CAMPUSHUB_DEMO_ORIGIN || 'http://' + host + ':' + port;
+const demoDatabase = process.env.CAMPUSHUB_DEMO_DB;
+if (origin.startsWith('https:') && !demoDatabase) throw new Error('HTTPS 데모 전용 DB 경로가 필요합니다.');
+const db = openDatabase(demoDatabase || './data/complaint-local-demo.sqlite');
 if (!db.prepare('SELECT 1 FROM users LIMIT 1').get()) {
   await seed(db,{ password:'CampusDemo!2026' });
 }
@@ -35,19 +37,24 @@ const notion = {
   },
 };
 const complaintPreview = {
+  keepSessionCookie:origin.startsWith('https:'),
+  canReceiveAfter:0,
   receive() {
+    if (Date.now() < this.canReceiveAfter) return { cooldown:true };
     const id = randomUUID();
-    return formIntake(db,'Bearer '+formsSecret,formsSecret,{
+    const received = formIntake(db,'Bearer '+formsSecret,formsSecret,{
       formId,responseId:id,title:'[합성] 도서관 좌석 안내 개선 · '+id.slice(0,6),
       category:'시설·이용',body:'시연용 접수 원문입니다. 좌석 안내를 입구에서도 확인할 수 있게 해주세요.',
-    },formId);
+    },formId,{demo:true});
+    this.canReceiveAfter=Date.now()+5_000;
+    return received;
   },
   receipts() {
     return db.prepare('SELECT title,summary FROM demo_notion_receipts ORDER BY id DESC LIMIT 5').all();
   },
 };
-const { server,stopNotion } = makeServer({ db,origin,formsSecret,formId,notion,complaintPreview,secure:false,figmaPreview:false });
-server.listen(port,host,()=>console.log('CampusHub 민원 로컬 시연 '+origin));
+const { server,stopNotion } = makeServer({ db,origin,formsSecret,formId,notion,complaintPreview,secure:origin.startsWith('https:') });
+server.listen(port,host,()=>console.log('CampusHub 민원 시연 '+origin));
 const stop = () => {
   const pending = stopNotion();
   server.close(async()=>{ await pending; db.close(); process.exit(0); });

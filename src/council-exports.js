@@ -121,7 +121,7 @@ export function budgetCsv(db, user, id) {
 
 export function notionCsv(db, user) {
   requireStaff(user);
-  if (!(user.office || user.department_name === '소통운영국')) throw new AppError(403, '민원에 접근할 권한이 없습니다.');
+  if (!(user.office || (user.role==='manager' && user.department_name === '소통운영국'))) throw new AppError(403, '민원에 접근할 권한이 없습니다.');
   const resolved = records(db, user).filter(record => record.kind === 'complaint' && record.status === 'resolved' && record.data.safeTitle && record.data.summary);
   return csv([['제목','접수번호','진행 상태','공유용 요약','처리일'], ...resolved.map(record => [
     record.data.safeTitle, 'C-' + record.id, statusNames[record.status], record.data.summary, record.updated_at.slice(0, 10),

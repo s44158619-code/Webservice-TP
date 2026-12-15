@@ -29,6 +29,26 @@ test('국장은 담당 업무만 편집하고 집행부가 요청 건을 승인�
   assert.throws(() => council.updateRecord(db,user('planning'),created.id,{version:submitted.version}), { status:409 });
 });
 
+test('국원은 자기 국의 자기 초안만 편집하고 국장이 집행부에 검토를 요청한다', async t => {
+  const {db,user}=await fixture(t);
+  const member=user('member');
+  const manager=user('planning');
+  const draft=council.createRecord(db,member,{kind:'plan',title:'국원 작성 초안',data:{purpose:'대상 조사'}});
+  assert.equal(draft.created_by,member.id);
+  assert.equal(draft.author_name,member.name);
+  assert.throws(()=>council.createRecord(db,member,{kind:'post',title:'다른 국 초안',data:{}}),{status:403});
+  const another=council.createRecord(db,manager,{kind:'plan',title:'국장 초안',data:{purpose:'기획안'}});
+  assert.throws(()=>council.updateRecord(db,member,another.id,{version:another.version,title:'다른 작성자',data:{}}),{status:403});
+  const updated=council.updateRecord(db,member,draft.id,{version:draft.version,title:'수정된 국원 초안',data:{purpose:'참여자 조사'}});
+  assert.throws(()=>council.changeStatus(db,member,draft.id,{version:updated.version,status:'review'}),{status:403});
+  assert.equal(council.changeStatus(db,manager,draft.id,{version:updated.version,status:'review'}).status,'review');
+  const communicationMember={...member,department_id:user('communication').department_id,department_name:'소통운영국'};
+  const [complaint]=council.records(db,user('communication'));
+  assert.deepEqual(council.records(db,communicationMember),[]);
+  assert.throws(()=>council.getRecord(db,communicationMember,complaint.id),{status:403});
+  assert.throws(()=>notionCsv(db,communicationMember),{status:403});
+});
+
 test('예산의 수량·단가와 CSV 출력이 일치하고 Word 파일을 만든다', async t => {
   const { db,user } = await fixture(t);
   const manager = user('office');

@@ -1,4 +1,5 @@
 import { councilUi } from './council-ui.js';
+import { offices, tools as councilTools } from './council-tools.js';
 
 const app = document.querySelector('#app');
 const modal = document.querySelector('#modal');
@@ -18,10 +19,16 @@ const state = {
   view: 'home',
   eventFilter: 'all',
   taskFilter: 'all',
+  taskLane: 'todo',
+  taskDepartment: '',
+  peopleRole: 'all',
+  peopleDepartment: '',
+  peopleQuery: '',
+  activityDepartment: '',
 };
 
 const labels = {
-  role: { student: '학우', member: '부서원', manager: '부서장', admin: '총관리자' },
+  role: { student: '학우', member: '국원', manager: '국장', admin: '관리자' },
   event: { draft: '작성 중', open: '모집 중', closed: '모집 마감', completed: '행사 완료', cancelled: '취소됨' },
   application: { pending: '검토 중', approved: '승인', rejected: '미선발', cancelled: '취소', attended: '참여 완료' },
   task: { todo: '할 일', progress: '진행 중', review: '검토 요청', done: '완료' },
@@ -42,7 +49,29 @@ const icons = {
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
   spark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"/><path d="m18.5 15 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/></svg>',
   logout: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5M14 8l4 4-4 4M8 12h10"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13.3A8.8 8.8 0 0 1 10.7 3.1 9 9 0 1 0 20.9 13.3Z"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>',
 };
+
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+const mobileMenu = matchMedia('(max-width: 900px)');
+let themePreference;
+try { themePreference = localStorage.getItem('campushub-theme'); } catch {}
+function currentTheme() {
+  return ['light','dark'].includes(themePreference) ? themePreference : systemTheme.matches ? 'dark' : 'light';
+}
+function applyTheme() {
+  const theme = currentTheme();
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#171e25' : '#f5f7f9';
+  for (const button of document.querySelectorAll('[data-action="theme"]')) {
+    button.innerHTML=icons[theme==='dark'?'sun':'moon'];
+    button.setAttribute('aria-label',theme==='dark'?'라이트 모드로 전환':'다크 모드로 전환');
+    button.title=button.getAttribute('aria-label');
+  }
+}
+systemTheme.addEventListener('change',applyTheme);
+applyTheme();
 
 function esc(value = '') {
   return String(value).replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
@@ -68,6 +97,12 @@ function relativeDate(value) {
 }
 function isStaff() { return state.user && state.user.role !== 'student'; }
 function isManager() { return ['manager', 'admin'].includes(state.user?.role); }
+function hasCouncilTools() { return Boolean(state.user?.office || state.user?.department_id); }
+function roleName(person = state.user) { return offices[person.office] || labels.role[person.role]; }
+function resetWorkspace(person) {
+  Object.assign(state,{view:'home',eventFilter:'all',taskFilter:person?.role==='member'?'mine':'all',
+    taskLane:'todo',taskDepartment:'',peopleRole:'all',peopleDepartment:'',peopleQuery:'',activityDepartment:''});
+}
 function canReviewMembership() { return state.user?.role === 'manager' || Boolean(state.user?.office); }
 function canViewMembership() { return canReviewMembership() || state.user?.role === 'student'; }
 function membershipReviewStage() { return state.user.office ? 'executive_pending' : 'manager_pending'; }
@@ -130,38 +165,11 @@ function brand() {
   return `<a href="#" class="brand" data-view="home" aria-label="CampusHub 홈"><span class="brand-mark"><i></i><i></i><i></i></span><span>Campus<strong>Hub</strong></span></a>`;
 }
 function landing() {
-  const openEvents = state.events.filter(e => e.status === 'open').slice(0, 3);
-  return `<main class="landing" id="main">
-    <nav class="landing-nav">${brand()}<div class="landing-account"><button class="btn btn-ghost" data-auth="register-member">국원 가입</button><button class="btn btn-ghost" data-auth="login">로그인</button></div></nav>
-    <section class="hero">
-      <div class="hero-copy">
-        <span class="hero-tag">학생자치 운영 플랫폼</span>
-        <h1>좋은 학생회는,<br><em>일이 이어지는 방식</em>부터.</h1>
-        <p>행사 모집부터 지원자 관리, 부서별 업무까지.<br>흩어진 학생회의 일을 하나의 흐름으로 연결합니다.</p>
-        <div class="hero-actions"><button class="btn btn-primary btn-lg" data-auth="login">CampusHub 시작하기</button><button class="btn btn-text" data-scroll="events">지금 모집 중인 행사 보기</button></div>
-        <div class="hero-proof"><span class="proof-faces"><i>기</i><i>집</i><i>문</i><i>홍</i></span><p><strong>${state.departments.length}개 부서가 함께</strong><br>더 나은 캠퍼스를 준비하고 있어요</p></div>
-      </div>
-      <div class="hero-visual" aria-label="CampusHub 업무 화면 미리보기">
-        <div class="visual-orbit orbit-one"></div><div class="visual-orbit orbit-two"></div>
-        <div class="preview-card preview-main">
-          <div class="preview-top"><span class="mini-brand">C</span><div><small>오늘의 워크스페이스</small><strong>기획국</strong></div><span class="live-pill">● LIVE</span></div>
-          <div class="preview-progress"><div><span>이번 주 진행률</span><strong>72%</strong></div><div class="progress"><i style="width:72%"></i></div></div>
-          <div class="preview-tasks"><span>오늘의 업무</span><div><i class="done">✓</i><p>행사 운영안 검토<small>완료</small></p></div><div><i>2</i><p>면접 질문 정리<small>진행 중</small></p></div><div><i>3</i><p>예산 초안 작성<small>마감 D-3</small></p></div></div>
-        </div>
-        <div class="preview-card preview-float"><span class="float-icon">${icons.ticket}</span><div><small>신규 지원</small><strong>12명</strong></div><span class="up">+4</span></div>
-        <div class="preview-card preview-event"><span class="event-art">JOIN<br>US</span><div><small>모집 중</small><strong>신입국원 모집</strong><span>마감까지 7일</span></div></div>
-        <div class="spark-dot dot-a"></div><div class="spark-dot dot-b"></div>
-      </div>
-    </section>
-    <section class="landing-events" id="events"><div class="section-heading"><div><p class="eyebrow">OPEN NOW</p><h2>캠퍼스에서<br>새로운 장면을 만나보세요.</h2></div><p>학생회가 준비한 행사와 모집을 한눈에 확인하고,<br>간편하게 참여할 수 있어요.</p></div>
-      <div class="landing-event-grid">${openEvents.length ? openEvents.map((event, index) => landingEventCard(event, index)).join('') : emptyState('곧 새로운 소식을 가져올게요', '현재 모집 중인 행사가 없습니다.')}</div>
-    </section>
-    <section class="feature-strip"><div><span>01</span><h3>모집이 쉬워지고</h3><p>공고부터 신청, 승인과 출석까지<br>하나의 상태 흐름으로 관리해요.</p></div><div><span>02</span><h3>업무가 선명해지고</h3><p>담당자와 마감일을 정하고<br>부서의 진행 상황을 함께 봐요.</p></div><div><span>03</span><h3>기록이 남습니다</h3><p>누가 무엇을 바꿨는지<br>활동 기록으로 투명하게 확인해요.</p></div></section>
-    <footer class="landing-footer">${brand()}<p>우리의 캠퍼스를 더 나은 방향으로.</p><button class="btn btn-ghost light" data-auth="login">로그인</button></footer>
-  </main>`;
-}
-function landingEventCard(event, index) {
-  return `<article class="landing-event-card tone-${index % 3}"><div class="event-poster"><span>${esc(event.category)}</span><strong>${esc(event.title.split(' ').slice(0, 3).join('\n'))}</strong><i style="background:${esc(event.color)}"></i></div><div class="landing-event-body"><span class="status status-open">모집 중</span><h3>${esc(event.title)}</h3><p>${icons.calendar}${formatDate(event.starts_at, false)} · ${icons.pin}${esc(event.location)}</p><button class="btn btn-text" data-auth="login">자세히 보기</button></div></article>`;
+  return `<main class="entry" id="main">
+    <nav class="entry-nav">${brand()}<button class="icon-btn" data-action="theme"></button></nav>
+    <section class="entry-card"><p class="eyebrow">학생자치 운영</p><h1>CampusHub</h1><p>학생회 업무와 행사 모집을 한곳에서 관리하세요.</p>
+    <div class="entry-actions"><button class="btn btn-primary" data-auth="login">로그인</button><button class="btn btn-secondary" data-auth="register-member">국원 가입</button></div>
+    <button class="btn btn-text" data-auth="register">학우 회원가입</button></section></main>`;
 }
 
 function showLogin(mode = 'login') {
@@ -193,38 +201,63 @@ function showLogin(mode = 'login') {
 
 function shell(content) {
   const staff = isStaff();
+  const councilLabel = state.user.office ? '집행부 검토'
+    : state.user.department_name === '소통운영국' && isManager() ? '민원 관리'
+    : state.user.department_name === '홍보국' ? '홍보 스튜디오' : '국별 업무 도구';
   return `<div class="app-shell">
-    <aside class="sidebar">
+    <aside class="sidebar" id="workspace-sidebar">
       <div class="sidebar-brand">${brand()}</div>
       <nav class="side-nav" aria-label="주 메뉴">
-        <p>MENU</p>
-        ${navItem('home', icons.grid, staff ? '워크스페이스' : '홈')}
-        ${staff ? navItem('council', icons.spark, state.user.office ? '집행부 운영' : '국별 운영') : ''}
+        <p>${staff ? '운영' : '참여'}</p>
+        ${navItem('home', icons.grid, staff ? '운영 현황' : '홈')}
+        ${staff ? navItem('tasks', icons.check, '업무 보드') : ''}
+        ${hasCouncilTools() ? navItem('council', icons.spark, councilLabel) : ''}
+        ${isManager() ? navItem('managed-events', icons.calendar, '행사·지원자 관리') : ''}
+        ${canViewMembership() ? navItem('membership', icons.users, staff ? '국원 가입 심사' : '국원 가입') : ''}
+        ${staff ? '<p>구성원</p>' : ''}
+        ${staff ? navItem('team', icons.users, state.user.role === 'admin' && !state.user.office ? '계정과 권한' : '구성원') : ''}
+        ${staff ? navItem('activity', icons.clock, '활동 기록') : ''}
+        ${staff ? '<p>참여</p>' : ''}
         ${navItem('events', icons.compass, '행사 둘러보기')}
         ${navItem('applications', icons.ticket, '나의 신청')}
-        ${staff ? navItem('team', icons.users, '부서 구성원') : ''}
-        ${canViewMembership() ? navItem('membership', icons.users, staff ? '국원 가입 심사' : '국원 가입') : ''}
       </nav>
-      <div class="sidebar-foot"><div class="user-mini"><span>${esc(state.user.name.slice(0, 1))}</span><div><strong>${esc(state.user.name)}</strong><small>${esc(state.user.department_name || labels.role[state.user.role])}</small></div></div><button class="icon-btn" data-action="logout" aria-label="로그아웃">${icons.logout}</button></div>
+      <div class="sidebar-foot"><div class="user-mini"><span>${esc(state.user.name.slice(0, 1))}</span><div><strong>${esc(state.user.name)}</strong><small>${esc(state.user.office ? roleName() : [state.user.department_name,roleName()].filter(Boolean).join(' · '))}</small></div></div><button class="icon-btn" data-action="theme"></button><button class="icon-btn" data-action="logout" aria-label="로그아웃">${icons.logout}</button></div>
     </aside>
-    <header class="mobile-head">${brand()}<button class="icon-btn" data-action="toggle-menu" aria-label="메뉴 열기">${icons.menu}</button></header>
+    <header class="mobile-head">${brand()}<div class="mobile-head-actions"><button class="icon-btn" data-action="theme"></button><button class="icon-btn" data-action="toggle-menu" aria-expanded="false" aria-controls="workspace-sidebar" aria-label="메뉴 열기">${icons.menu}</button></div></header>
     <button type="button" class="mobile-overlay" data-action="toggle-menu" aria-label="메뉴 닫기"></button>
-    <main class="main-content" id="main">${content}</main>
+    <main class="main-content" id="main" tabindex="-1">${content}</main>
   </div>`;
 }
 function navItem(view, icon, label) {
   const count = view === 'applications' ? state.applications.filter(a => a.status === 'pending').length
     : view === 'membership' && canReviewMembership() ? state.memberRequests.filter(request => request.status === membershipReviewStage()).length : 0;
-  return `<button class="nav-item ${state.view === view ? 'active' : ''}" data-view="${view}">${icon}<span>${label}</span>${count ? `<b>${count}</b>` : ''}</button>`;
+  return `<button class="nav-item ${state.view === view ? 'active' : ''}" data-view="${view}" ${state.view===view?'aria-current="page"':''}>${icon}<span>${label}</span>${count ? `<b>${count}</b>` : ''}</button>`;
 }
 
 function render() {
-  if (!state.user) { app.innerHTML = landing(); return; }
-  const views = { home: isStaff() ? staffHome : studentHome, events: eventsView, applications: applicationsView, team: teamView, ...(isStaff() ? { council: operations.view } : {}) };
+  if (!state.user) { app.innerHTML = landing(); applyTheme(); return; }
+  const views = { home: isStaff() ? staffHome : studentHome, events: eventsView, applications: applicationsView };
+  if (isStaff()) Object.assign(views,{tasks:tasksView,team:teamView,activity:activityView});
+  if (hasCouncilTools()) views.council=operations.view;
+  if (isManager()) views['managed-events']=managedEventsView;
   if (canViewMembership()) views.membership = membershipView;
   if (!views[state.view]) state.view = 'home';
   app.innerHTML = shell(views[state.view]());
+  applyTheme();
+  syncMenu();
 }
+
+function syncMenu(open = document.body.classList.contains('menu-open')) {
+  const visible = mobileMenu.matches && open;
+  document.body.classList.toggle('menu-open',visible);
+  const sidebar = document.querySelector('#workspace-sidebar');
+  if (!sidebar) return;
+  sidebar.inert = mobileMenu.matches && !visible;
+  const button = document.querySelector('.mobile-head [data-action="toggle-menu"]');
+  button.setAttribute('aria-expanded',String(visible));
+  button.setAttribute('aria-label',visible?'메뉴 닫기':'메뉴 열기');
+}
+mobileMenu.addEventListener('change',()=>syncMenu(false));
 
 function pageHead(kicker, title, description, action = '') {
   return `<header class="page-head"><div><p class="eyebrow">${esc(kicker)}</p><h1>${title}</h1><p>${esc(description)}</p></div>${action}</header>`;
@@ -286,25 +319,51 @@ function studentHome() {
 }
 
 function staffHome() {
-  const activeTasks = state.tasks.filter(t => t.status !== 'done');
-  const done = state.tasks.filter(t => t.status === 'done').length;
-  const progress = state.tasks.length ? Math.round(done / state.tasks.length * 100) : 0;
-  const pendingEvents = state.events.filter(e => e.can_manage && e.status === 'open').reduce((sum, e) => sum + e.application_count, 0);
-  const action = isManager() ? `<div class="head-actions"><button class="btn btn-secondary" data-action="new-event">${icons.plus} 행사 만들기</button><button class="btn btn-primary" data-action="new-task">${icons.plus} 업무 추가</button></div>` : '';
-  return `${pageHead('COUNCIL WORKSPACE', `${esc(state.user.department_name || '전체 학생회')}의 오늘`, '부서의 목표와 진행 상황을 한눈에 확인하고, 다음 일을 이어가세요.', action)}
-    <section class="metrics-grid"><article class="metric primary"><span>${icons.check}</span><div><small>전체 진행률</small><strong>${progress}<em>%</em></strong><p>완료 ${done} · 진행 ${activeTasks.length}</p></div><div class="metric-ring" style="--value:${progress}"></div></article><article class="metric"><span>${icons.ticket}</span><div><small>행사 지원 현황</small><strong>${pendingEvents}<em>명</em></strong><p>모집 중 행사 기준</p></div></article><article class="metric"><span>${icons.clock}</span><div><small>검토 대기 업무</small><strong>${state.tasks.filter(t => t.status === 'review').length}<em>건</em></strong><p>확인이 필요해요</p></div></article></section>
-    <section class="workspace-grid"><div class="workspace-main"><div class="section-title compact"><div><p class="eyebrow">TASK FLOW</p><h2>부서 업무 보드</h2></div><div class="filter-pills"><button class="${state.taskFilter === 'all' ? 'active' : ''}" data-task-filter="all">전체</button><button class="${state.taskFilter === 'mine' ? 'active' : ''}" data-task-filter="mine">내 업무</button></div></div>${taskBoard()}</div><aside class="activity-panel"><div class="section-title compact"><div><p class="eyebrow">LIVE LOG</p><h2>최근 활동</h2></div></div><div class="activity-list">${state.activity.length ? state.activity.slice(0, 8).map(activityItem).join('') : emptyState('아직 기록이 없어요', '업무를 시작하면 활동 내역이 쌓입니다.')}</div></aside></section>
-    <section class="section-block"><div class="section-title"><div><p class="eyebrow">UPCOMING</p><h2>운영 중인 행사</h2></div><button class="btn btn-text" data-view="events">전체 행사 관리</button></div><div class="event-grid">${state.events.filter(e => e.can_manage && !['completed','cancelled'].includes(e.status)).slice(0,3).map(eventCard).join('') || emptyState('운영 중인 행사가 없어요', '새 행사를 만들고 모집을 시작해보세요.')}</div></section>`;
+  const {user}=state;
+  const member=user.role==='member';
+  const manager=user.role==='manager';
+  const executive=Boolean(user.office);
+  const tasks=member ? state.tasks.filter(task=>task.assignee_id===user.id) : state.tasks;
+  const open=tasks.filter(task=>task.status!=='done');
+  const reviews=tasks.filter(task=>task.status==='review');
+  const unread=state.council.filter(row=>row.kind==='complaint' && row.status==='new').length;
+  const requests=canReviewMembership() ? state.memberRequests.filter(row=>row.status===membershipReviewStage()).length : 0;
+  const documents=state.council.filter(row=>row.status===(executive?'review':'draft')).length;
+  const overdue=open.filter(task=>dayGap(task.due_date)<0).length;
+  const overview=member ? [['내 진행 업무',open.length,'tasks'],['마감 지난 업무',overdue,'tasks'],['검토 요청 중',reviews.length,'tasks']]
+    : executive ? [['문서 검토 대기',documents,'council'],['가입 최종 승인 대기',requests,'membership'],['업무 검토 대기',reviews.length,'tasks']]
+    : manager ? [['진행 중인 부서 업무',open.length,'tasks'],[unread?'미처리 민원':'부서 초안',unread||documents,'council'],['내 국 가입 심사',requests,'membership']]
+    : [['등록 계정',state.members.length,'team'],['진행 중인 전체 업무',open.length,'tasks'],['관리 행사',state.events.filter(event=>event.can_manage).length,'managed-events']];
+  const title=member?'내 업무 현황':executive?'집행부 운영 현황':manager?`${esc(user.department_name)} 운영 현황`:'운영 관리';
+  const focus=open.filter(task=>!member || task.status!=='review').slice(0,4);
+  const tools=Object.entries(councilTools).filter(([,tool])=>tool.department===user.department_name && (!member || tool.department!=='소통운영국'));
+  return `${pageHead(roleName(),title,member?'배정받은 업무와 우리 국의 문서 초안을 관리합니다.':executive?'각 국의 검토 요청과 국원 최종 승인을 처리합니다.':manager?'업무 배정, 행사 모집, 문서 초안을 확인합니다.':'계정 권한과 전체 운영 기록을 확인합니다.',
+    isManager()?'<button class="btn btn-primary" data-action="new-task">업무 추가</button>':'')}
+    <section class="overview-metrics" aria-label="운영 현황">${overview.map(([label,count,view])=>`<button data-view="${view}" class="overview-metric"><span>${esc(label)}</span><strong>${count}</strong></button>`).join('')}</section>
+    ${tools.length ? `<section class="workspace-panel section-block"><div class="section-title"><h2>우리 국 도구</h2></div><div class="workspace-links">${tools.map(([kind,tool])=>`<button class="btn btn-secondary" data-view="council" data-workspace-tool="${kind}">${esc(tool.title)}</button>`).join('')}</div></section>` : ''}
+    <div class="overview-panels section-block"><section class="workspace-panel"><div class="section-title"><h2>${member?'다음 할 일':'열린 업무'}</h2><button class="btn btn-text" data-view="tasks">업무 보드</button></div>
+    ${focus.length ? `<ul class="workspace-list">${focus.map(task=>`<li><strong>${esc(task.title)}</strong><span>${labels.task[task.status]} · ${formatDate(task.due_date,false)}</span></li>`).join('')}</ul>` : emptyState('진행할 업무가 없어요','새 업무가 배정되면 여기에 표시됩니다.',icons.check)}</section>
+    <section class="workspace-panel"><div class="section-title"><h2>최근 활동</h2><button class="btn btn-text" data-view="activity">활동 기록</button></div><div class="activity-list">${state.activity.slice(0,5).map(activityItem).join('') || emptyState('활동 기록이 없어요','변경이 생기면 여기에 표시됩니다.')}</div></section></div>`;
 }
 
-function taskBoard() {
-  const tasks = state.taskFilter === 'mine' ? state.tasks.filter(t => t.assignee_id === state.user.id) : state.tasks;
-  return `<div class="kanban">${['todo', 'progress', 'review', 'done'].map(status => `<section class="kanban-col"><header><span class="task-dot ${status}"></span><h3>${labels.task[status]}</h3><b>${tasks.filter(t => t.status === status).length}</b></header><div class="kanban-stack">${tasks.filter(t => t.status === status).map(taskCard).join('') || '<p class="kanban-empty">아직 업무가 없어요</p>'}</div></section>`).join('')}</div>`;
+const departmentFilter=(name,value)=>`<label class="workspace-field">국 선택<select name="${name}"><option value="">전체 국</option>${state.departments.map(dept=>`<option value="${dept.id}" ${String(dept.id)===value?'selected':''}>${esc(dept.name)}</option>`).join('')}</select></label>`;
+
+function tasksView() {
+  const tasks=state.tasks.filter(task=>(state.taskFilter!=='mine' || task.assignee_id===state.user.id) &&
+    (!state.taskDepartment || String(task.department_id)===state.taskDepartment));
+  return `${pageHead(roleName(),'업무 보드','담당 업무와 마감일을 살피고 상태를 변경하세요.',isManager()?'<button class="btn btn-primary" data-action="new-task">업무 추가</button>':'')}
+  <div class="workspace-filters"><div class="filter-pills" aria-label="업무 범위">${[['all','전체 업무'],['mine','내 업무']].map(([key,label])=>`<button class="${state.taskFilter===key?'active':''}" aria-pressed="${state.taskFilter===key}" data-task-filter="${key}">${label}</button>`).join('')}</div>
+  ${state.user.role==='admin'?departmentFilter('task-department',state.taskDepartment):''}</div>
+  <div class="task-mobile-tabs filter-tabs" aria-label="업무 단계">${Object.entries(labels.task).map(([status,label])=>`<button class="${state.taskLane===status?'active':''}" aria-pressed="${state.taskLane===status}" data-task-lane="${status}">${label} ${tasks.filter(task=>task.status===status).length}</button>`).join('')}</div>
+  <div class="kanban responsive-board" data-active-lane="${state.taskLane}">${Object.keys(labels.task).map(status=>{
+    const lane=tasks.filter(task=>task.status===status);
+    return `<section class="kanban-col" data-lane="${status}"><header><span class="task-dot ${status}"></span><h3>${labels.task[status]}</h3><b>${lane.length}</b></header><div class="kanban-stack">${lane.map(taskCard).join('') || '<p class="kanban-empty">이 단계의 업무가 없어요</p>'}</div></section>`;
+  }).join('')}</div>`;
 }
 function taskCard(task) {
   const gap = dayGap(task.due_date);
   const next = { todo: 'progress', progress: 'review', review: 'done' }[task.status];
-  const allowed = next && (task.assignee_id === state.user.id || isManager());
+  const allowed = next && task.status !== 'review' && (task.assignee_id === state.user.id || isManager());
   const reviewActions = task.status === 'review' && isManager()
     ? `<div class="task-next-group"><button class="task-next return" data-action="advance-task" data-id="${task.id}" data-status="progress">수정 요청</button><button class="task-next" data-action="advance-task" data-id="${task.id}" data-status="done">완료 승인 ${icons.check}</button></div>`
     : allowed ? `<button class="task-next" data-action="advance-task" data-id="${task.id}" data-status="${next}">${next === 'progress' ? '업무 시작' : '검토 요청'} ${icons.check}</button>` : '';
@@ -312,6 +371,23 @@ function taskCard(task) {
 }
 function activityItem(item) {
   return `<div class="activity-item"><span class="avatar">${esc(item.actor_name.slice(0,1))}</span><div><p><strong>${esc(item.actor_name)}</strong> · ${esc(item.detail)}</p><time>${relativeDate(item.created_at)} · ${formatDate(item.created_at)}</time></div></div>`;
+}
+
+function activityView() {
+  const items=state.activity.filter(item=>!state.activityDepartment || String(item.department_id)===state.activityDepartment);
+  return `${pageHead(roleName(),'활동 기록','업무 변경, 가입 심사, 역할 변경의 최근 기록을 확인하세요.',
+    '<button class="btn btn-secondary" data-action="refresh-workspace">새로고침</button>')}
+    ${state.user.role==='admin'?`<div class="workspace-filters">${departmentFilter('activity-department',state.activityDepartment)}</div>`:''}
+    <section class="workspace-panel activity-list">${items.map(activityItem).join('') || emptyState('활동 기록이 없어요','다른 국을 선택하거나 새로고침하세요.')}</section>`;
+}
+
+function managedEventsView() {
+  const states=['all','draft','open','closed','completed','cancelled'];
+  const events=state.events.filter(event=>event.can_manage && (state.eventFilter==='all'||state.eventFilter===event.status));
+  return `${pageHead(roleName(),'행사·지원자 관리','행사 모집 단계와 지원 현황을 확인하세요.',
+    '<button class="btn btn-primary" data-action="new-event">행사 만들기</button>')}
+    <div class="workspace-filters"><div class="filter-tabs" aria-label="행사 상태">${states.map(status=>`<button class="${status===state.eventFilter?'active':''}" data-event-filter="${status}" aria-pressed="${status===state.eventFilter}">${labels.event[status]||'전체'}</button>`).join('')}</div></div>
+    <div class="event-grid large">${events.map(eventCard).join('') || emptyState('이 상태의 행사가 없어요','다른 상태를 선택하거나 새 행사를 만드세요.',icons.calendar)}</div>`;
 }
 
 function eventsView() {
@@ -340,12 +416,22 @@ function applicationRow(item) {
 }
 
 function teamView() {
-  if (!isStaff()) return '';
-  return `${pageHead('OUR TEAM', `${esc(state.user.department_name || '학생회')} 구성원`, '함께 일하는 사람과 역할을 확인하고, 관리자 권한으로 접근 범위를 관리하세요.')}
-    <section class="team-layout"><div class="team-main"><div class="team-grid">${state.members.map(memberCard).join('')}</div></div><aside class="team-guide"><span>${icons.users}</span><p class="eyebrow">ROLE GUIDE</p><h2>역할마다 필요한 만큼만</h2><dl><div><dt>부서원</dt><dd>배정된 업무를 진행하고 검토를 요청합니다.</dd></div><div><dt>부서장</dt><dd>행사와 업무를 만들고 부서 상태를 관리합니다.</dd></div><div><dt>총관리자</dt><dd>전체 부서와 사용자 권한을 관리합니다.</dd></div></dl></aside></section>`;
+  const admin=state.user.role==='admin';
+  return `${pageHead(roleName(),admin && !state.user.office?'계정과 권한':`${esc(state.user.department_name || '학생회')} 구성원`,
+    admin?'역할과 소속을 검색하고 일반 계정의 접근 권한을 관리하세요.':'우리 국 구성원과 담당 역할을 확인하세요.')}
+    <div class="workspace-filters"><label class="workspace-field">구성원 검색<input type="search" name="people-query" maxlength="100" value="${esc(state.peopleQuery)}" placeholder="이름 또는 이메일"></label>
+    <label class="workspace-field">역할<select name="people-role">${Object.entries({all:'전체 역할',...labels.role,executive:'집행부'}).filter(([key])=>admin||!['student','admin','executive'].includes(key)).map(([key,label])=>`<option value="${key}" ${state.peopleRole===key?'selected':''}>${label}</option>`).join('')}</select></label>
+    ${admin?departmentFilter('people-department',state.peopleDepartment):''}</div><div id="people-results">${peopleResults()}</div>`;
+}
+function peopleResults() {
+  const query=state.peopleQuery.trim().toLowerCase();
+  const members=state.members.filter(member=>(state.peopleRole==='all' || (member.office?'executive':member.role)===state.peopleRole)
+    && (!state.peopleDepartment || String(member.department_id)===state.peopleDepartment)
+    && (!query || [member.name,member.email].some(value=>value.toLowerCase().includes(query))));
+  return `<p class="result-count" aria-live="polite">${members.length}명</p><div class="team-grid">${members.map(memberCard).join('') || emptyState('조건에 맞는 계정이 없어요','검색어나 역할을 바꿔보세요.',icons.users)}</div>`;
 }
 function memberCard(member) {
-  return `<article class="member-card"><span class="avatar large">${esc(member.name.slice(0,1))}</span><div><span class="role-badge role-${member.role}">${labels.role[member.role]}</span><h3>${esc(member.name)}</h3><p>${esc(member.email)}</p><small>${esc(member.department_name || state.user.department_name || '소속 없음')}</small></div>${state.user.role === 'admin' && member.id !== state.user.id ? `<button class="more-btn" data-action="edit-role" data-id="${member.id}" aria-label="권한 변경">•••</button>` : ''}</article>`;
+  return `<article class="member-card"><span class="avatar large">${esc(member.name.slice(0,1))}</span><div><span class="role-badge role-${member.role}">${esc(roleName(member))}</span><h3>${esc(member.name)}</h3><p>${esc(member.email)}</p><small>${esc(member.department_name || state.user.department_name || (member.office?'집행부':'소속 없음'))}</small></div>${state.user.role === 'admin' && !member.office && member.id !== state.user.id ? `<button class="more-btn" data-action="edit-role" data-id="${member.id}" aria-label="${esc(member.name)} 권한 변경">•••</button>` : ''}</article>`;
 }
 
 function eventDetail(event) {
@@ -373,10 +459,15 @@ function applicantRow(item) {
   return `<article class="applicant-row"><span class="avatar">${esc(item.user_name.slice(0,1))}</span><div class="applicant-person"><h3>${esc(item.user_name)}</h3><p>${esc(item.email)}</p></div><p class="applicant-note">${esc(item.note)}</p><span class="status status-${item.status}">${labels.application[item.status]}</span><div class="applicant-actions">${item.status === 'pending' && future ? `<button class="btn btn-small btn-secondary" data-action="application-status" data-id="${item.id}" data-version="${item.version}" data-status="rejected">미선발</button><button class="btn btn-small btn-primary" data-action="application-status" data-id="${item.id}" data-version="${item.version}" data-status="approved">승인</button>` : ''}${item.status === 'approved' && !future ? `<button class="btn btn-small btn-primary" data-action="application-status" data-id="${item.id}" data-version="${item.version}" data-status="attended">출석 확인</button>` : ''}</div></article>`;
 }
 
+function assigneeOptions(department, selected) {
+  const options=state.members.filter(member=>member.department_id===department && ['member','manager'].includes(member.role));
+  return '<option value="">담당자 미정</option>'+options.map(member=>`<option value="${member.id}" ${member.id===selected?'selected':''}>${esc(member.name)} · ${labels.role[member.role]}</option>`).join('');
+}
+
 function taskForm(task = null) {
   const deptId = task?.department_id || state.user.department_id || state.departments[0]?.id;
-  const memberOptions = state.members.filter(m => m.department_id === Number(deptId) && ['member','manager'].includes(m.role));
-  openModal(`${modalHeader('TASK BUILDER', task ? '업무 정보 수정' : '새 업무를 연결하세요', '담당자와 마감일을 분명하게 정하면 일이 더 자연스럽게 이어져요.')}<form id="task-form" class="form-grid" data-id="${task?.id || ''}" data-version="${task?.version || ''}"><label class="span-2">업무명<input name="title" minlength="2" maxlength="100" value="${esc(task?.title || '')}" placeholder="해야 할 일을 한 문장으로" required></label><label>담당 부서<select name="department_id" ${task ? 'disabled' : ''}>${state.departments.filter(d => state.user.role === 'admin' || d.id === state.user.department_id).map(d => `<option value="${d.id}" ${d.id === deptId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label><label>담당자<select name="assignee_id"><option value="">담당자 미정</option>${memberOptions.map(m => `<option value="${m.id}" ${m.id === task?.assignee_id ? 'selected' : ''}>${esc(m.name)} · ${labels.role[m.role]}</option>`).join('')}</select></label><label>중요도<select name="priority">${['normal','high','urgent'].map(x => `<option value="${x}" ${task?.priority === x ? 'selected' : ''}>${labels.priority[x]}</option>`).join('')}</select></label><label>마감일<input type="date" name="due_date" value="${task?.due_date || ''}" required></label><label class="span-2">상세 내용<textarea name="description" maxlength="3000" rows="5" placeholder="완료 기준과 필요한 내용을 적어주세요.">${esc(task?.description || '')}</textarea></label><div class="modal-actions span-2">${task?.status === 'todo' ? `<button type="button" class="btn btn-danger-soft push-left" data-action="delete-task" data-id="${task.id}" data-version="${task.version}">업무 삭제</button>` : ''}<button type="button" class="btn btn-secondary" data-close>취소</button><button class="btn btn-primary" type="submit">${task ? '변경 저장' : '업무 등록'}</button></div></form>`, true);
+
+  openModal(`${modalHeader('TASK BUILDER', task ? '업무 정보 수정' : '새 업무를 연결하세요', '담당자와 마감일을 분명하게 정하면 일이 더 자연스럽게 이어져요.')}<form id="task-form" class="form-grid" data-id="${task?.id || ''}" data-version="${task?.version || ''}"><label class="span-2">업무명<input name="title" minlength="2" maxlength="100" value="${esc(task?.title || '')}" placeholder="해야 할 일을 한 문장으로" required></label><label>담당 부서<select name="department_id" ${task ? 'disabled' : ''}>${state.departments.filter(d => state.user.role === 'admin' || d.id === state.user.department_id).map(d => `<option value="${d.id}" ${d.id === deptId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label><label>담당자<select name="assignee_id">${assigneeOptions(Number(deptId),task?.assignee_id)}</select></label><label>중요도<select name="priority">${['normal','high','urgent'].map(x => `<option value="${x}" ${task?.priority === x ? 'selected' : ''}>${labels.priority[x]}</option>`).join('')}</select></label><label>마감일<input type="date" name="due_date" value="${task?.due_date || ''}" required></label><label class="span-2">상세 내용<textarea name="description" maxlength="3000" rows="5" placeholder="완료 기준과 필요한 내용을 적어주세요.">${esc(task?.description || '')}</textarea></label><div class="modal-actions span-2">${task?.status === 'todo' ? `<button type="button" class="btn btn-danger-soft push-left" data-action="delete-task" data-id="${task.id}" data-version="${task.version}">업무 삭제</button>` : ''}<button type="button" class="btn btn-secondary" data-close>취소</button><button class="btn btn-primary" type="submit">${task ? '변경 저장' : '업무 등록'}</button></div></form>`, true);
 }
 
 function roleForm(member) {
@@ -414,7 +505,7 @@ async function handleForm(form) {
         return;
       }
       const data = await api(`/api/auth/${form.dataset.mode}`, { method: 'POST', body });
-      state.user = data.user; operations.reset(); state.view = data.user.office || data.user.department_name ? 'council' : 'home'; closeModal(); await refresh(form.dataset.mode === 'register' ? 'CampusHub에 오신 걸 환영해요!' : `${state.user.name}님, 다시 만나 반가워요.`);
+      state.user = data.user; operations.reset(); resetWorkspace(data.user); closeModal(); await refresh(form.dataset.mode === 'register' ? 'CampusHub에 오신 걸 환영해요!' : `${state.user.name}님, 다시 만나 반가워요.`);
     } else if (form.id === 'apply-form') {
       await api(`/api/events/${form.dataset.id}/applications`, { method: 'POST', body }); closeModal(); await refresh('신청이 완료되었습니다. 진행 상태를 알려드릴게요.');
     } else if (form.id === 'event-form') {
@@ -445,8 +536,11 @@ document.addEventListener('click', async event => {
   if (target.dataset.view) {
     event.preventDefault();
     state.view = target.dataset.view;
-    document.body.classList.remove('menu-open');
+    if (['events','managed-events'].includes(state.view)) state.eventFilter='all';
+    if (target.dataset.workspaceTool) operations.select(target.dataset.workspaceTool);
+    syncMenu(false);
     render();
+    document.querySelector('#main')?.focus({preventScroll:true});
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (state.view === 'membership') {
       try { await refresh(); }
@@ -456,11 +550,21 @@ document.addEventListener('click', async event => {
   }
   if (target.dataset.eventFilter) { state.eventFilter = target.dataset.eventFilter; render(); return; }
   if (target.dataset.taskFilter) { state.taskFilter = target.dataset.taskFilter; render(); return; }
+  if (target.dataset.taskLane) { state.taskLane = target.dataset.taskLane; render(); document.querySelector('[data-task-lane="'+state.taskLane+'"]')?.focus(); return; }
   const { action, id, status, version } = target.dataset;
   if (!action) return;
   try {
-    if (action === 'toggle-menu') document.body.classList.toggle('menu-open');
-    if (action === 'logout') { await api('/api/auth/logout', { method: 'POST', body: {} }); document.body.classList.remove('menu-open'); state.user = null; state.view = 'home'; state.applications = []; state.tasks = []; state.council = []; state.memberRequests = []; operations.reset(); render(); showToast('안전하게 로그아웃했습니다.'); }
+    if (action === 'toggle-menu') {
+      syncMenu(!document.body.classList.contains('menu-open'));
+      document.querySelector(document.body.classList.contains('menu-open')?'.side-nav [aria-current]':'.mobile-head [data-action="toggle-menu"]')?.focus();
+    }
+    if (action === 'theme') {
+      themePreference=currentTheme()==='dark'?'light':'dark';
+      try { localStorage.setItem('campushub-theme',themePreference); } catch {}
+      applyTheme();
+    }
+    if (action === 'logout') { await api('/api/auth/logout', { method: 'POST', body: {} }); syncMenu(false); state.user = null; resetWorkspace(null); state.applications = []; state.tasks = []; state.council = []; state.memberRequests = []; operations.reset(); render(); showToast('안전하게 로그아웃했습니다.'); }
+    if (action === 'refresh-workspace') await refresh('운영 기록을 갱신했어요.');
     if (action === 'refresh-membership') await refresh();
     if (action === 'member-decision') {
       if (status === 'reject' && !confirm('이 가입 신청을 반려할까요? 신청자는 다시 신청할 수 있습니다.')) return;
@@ -499,15 +603,31 @@ document.addEventListener('submit', event => {
   if (event.target.id === 'ops-form') operations.submit(event.target);
   else handleForm(event.target);
 });
-document.addEventListener('input', event => { if (event.target.matches('textarea[maxlength]')) { const counter = event.target.parentElement.querySelector('[data-count]'); if (counter) counter.textContent = event.target.value.length; } });
-document.addEventListener('change', event => { if (event.target.id === 'role-select') toggleDepartmentField(); });
+document.addEventListener('input', event => {
+  if (event.target.matches('textarea[maxlength]')) { const counter = event.target.parentElement.querySelector('[data-count]'); if (counter) counter.textContent = event.target.value.length; }
+  if (event.target.name==='people-query') { state.peopleQuery=event.target.value; document.querySelector('#people-results').innerHTML=peopleResults(); }
+});
+document.addEventListener('change', event => {
+  if (event.target.id === 'role-select') toggleDepartmentField();
+  const field = {'task-department':'taskDepartment','people-role':'peopleRole','people-department':'peopleDepartment','activity-department':'activityDepartment'}[event.target.name];
+  if (field) { state[field]=event.target.value; render(); document.querySelector(`[name="${event.target.name}"]`)?.focus(); }
+  if (event.target.form?.id==='task-form' && event.target.name==='department_id') {
+    event.target.form.elements.assignee_id.innerHTML=assigneeOptions(Number(event.target.value));
+  }
+});
+document.addEventListener('keydown',event=>{
+  if (event.key==='Escape' && document.body.classList.contains('menu-open') && !modal.open) {
+    syncMenu(false);
+    document.querySelector('.mobile-head [data-action="toggle-menu"]')?.focus();
+  }
+});
 modal.addEventListener('click', event => { if (event.target === modal) closeModal(); });
 
 async function init() {
   try {
     const [{ user }] = await Promise.all([api('/api/auth/me'), loadPublic()]);
     state.user = user;
-    if (user?.office || user?.department_name) state.view = 'council';
+    resetWorkspace(user);
     if (user) await loadPrivate();
     render();
   } catch (error) {

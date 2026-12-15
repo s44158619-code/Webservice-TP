@@ -53,7 +53,8 @@ export function departments(db) {
 export function members(db, user) {
   requireStaff(user);
   return user.role === 'admin'
-    ? db.prepare(`SELECT u.id,u.name,u.email,u.role,u.department_id,d.name department_name FROM users u LEFT JOIN departments d ON d.id=u.department_id ORDER BY u.id`).all()
+    ? db.prepare(`SELECT u.id,u.name,u.email,u.role,u.department_id,d.name department_name,o.office
+      FROM users u LEFT JOIN departments d ON d.id=u.department_id LEFT JOIN executive_offices o ON o.user_id=u.id ORDER BY u.id`).all()
     : db.prepare(`SELECT id,name,email,role,department_id FROM users WHERE department_id=? ORDER BY id`).all(user.department_id);
 }
 export function listEvents(db, user) {
@@ -238,6 +239,9 @@ export function changeUser(db,user,id,body) {
   if(department_id)record(db,'departments',department_id);
   return transaction(db,() => {
     const target=record(db,'users',id);
+    if(db.prepare('SELECT user_id FROM executive_offices WHERE user_id=?').get(id)) {
+      fail(409,'집행부 직책 계정은 일반 역할 관리에서 변경할 수 없습니다.');
+    }
     if(role!==target.role && db.prepare("SELECT id FROM member_requests WHERE email=? AND existing_user_id=? AND status IN ('manager_pending','executive_pending')").get(target.email,id)) {
       fail(409,'가입 심사 중인 학우의 권한은 국원 가입 심사에서 처리해주세요.');
     }

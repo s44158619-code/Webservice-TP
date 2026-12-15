@@ -57,7 +57,7 @@ export function makeServer({db=openDatabase(),origin=process.env.PUBLIC_ORIGIN,s
   const attempts=new Map();
   const handleFigma = figmaPreview ? createFigmaPreview(origin) : null;
   const figmaBundle = Boolean(handleFigma && /^\d{10,25}$/.test(figmaPluginId || ''));
-  const cookieName = complaintPreview ? 'campushub_complaint_demo' : 'campushub_session';
+  const cookieName = complaintPreview?.keepSessionCookie || !complaintPreview ? 'campushub_session' : 'campushub_complaint_demo';
   const cookie=(token,age=28800)=>`${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure?'; Secure':''}`;
   const identify = token => {
     const user = council.withOffice(db,sessionUser(db,token));
@@ -66,6 +66,9 @@ export function makeServer({db=openDatabase(),origin=process.env.PUBLIC_ORIGIN,s
     if (handleFigma && user.role==='manager' && user.department_name==='홍보국') {
       user.figma_bridge=true;
       user.figma_bundle=figmaBundle;
+    }
+    if (user.office || (user.role==='manager' && user.department_name==='소통운영국')) {
+      user.intake_integrations={ forms:!complaintPreview && Boolean(formId && formsSecret?.length>=24), notion:!complaintPreview && Boolean(notion?.destination) };
     }
     return user;
   };
@@ -86,7 +89,7 @@ export function makeServer({db=openDatabase(),origin=process.env.PUBLIC_ORIGIN,s
       if (!path.startsWith('/api/')) {
         if(req.method!=='GET'&&req.method!=='HEAD')throw new service.AppError(405,'지원하지 않는 요청입니다.');
         const files={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/styles.css':['styles.css','text/css'],'/favicon.svg':['favicon.svg','image/svg+xml'],
-          '/council-ui.js':['council-ui.js','text/javascript'],'/council-tools.js':['council-tools.js','text/javascript'],'/figma-card.js':['figma-card.js','text/javascript'],'/council.css':['council.css','text/css']};
+          '/council-ui.js':['council-ui.js','text/javascript'],'/council-tools.js':['council-tools.js','text/javascript'],'/figma-card.js':['figma-card.js','text/javascript'],'/council.css':['council.css','text/css'],'/workspace.css':['workspace.css','text/css']};
         const file=files[path];if(!file)throw new service.AppError(404,'페이지를 찾을 수 없습니다.');
         res.writeHead(200,{'Content-Type':`${file[1]}; charset=utf-8`,'Cache-Control':'no-cache'});
         const data=await readFile(resolve(publicRoot,file[0]));res.end(req.method==='HEAD'?undefined:data);return;
@@ -125,7 +128,11 @@ export function makeServer({db=openDatabase(),origin=process.env.PUBLIC_ORIGIN,s
         if (!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) throw new service.AppError(404,'로컬 시연 전용입니다.');
         if (user?.role !== 'manager' || user.department_name !== '소통운영국') throw new service.AppError(403,'소통운영국장만 시연을 실행할 수 있습니다.');
         if (req.method === 'GET') return send(200,{ receipts:complaintPreview.receipts() });
-        if (req.method === 'POST') return send(201,complaintPreview.receive());
+        if (req.method === 'POST') {
+          const result=complaintPreview.receive();
+          if (result.cooldown) throw new service.AppError(429,'잠시 기다린 뒤 시연 응답을 다시 접수해주세요.');
+          return send(201,result);
+        }
       }
       if(req.method==='GET') {
         const match = /^\/api\/council\/(\d+)\/(docx|csv)$/.exec(path);

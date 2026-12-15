@@ -48,11 +48,16 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
   let receiptTimer;
   let receipts = [];
   let intakeQuery = '';
+  let intakeSource = '';
+  let intakeStage = '';
   const bridgeUrl = '/api/integrations/figma/session';
-  const available = () => Object.entries(tools).filter(([, meta]) => state.user?.office || state.user?.department_name === meta.department);
-  const canEdit = kind => state.user?.role === 'manager' && state.user.department_name === tools[kind]?.department;
-  const localPreview = () => state.user?.complaint_preview && canEdit('complaint');
-  const receiptLabel = status => status === 'sent' && localPreview() ? '로컬 모의 수신 확인' : notionStates[status];
+  const available = () => Object.entries(tools).filter(([kind,meta]) => state.user?.office ||
+    (state.user?.department_name === meta.department && (kind !== 'complaint' || state.user.role === 'manager')));
+  const isDirector = kind => state.user?.role === 'manager' && state.user.department_name === tools[kind]?.department;
+  const canEdit = (kind,record) => isDirector(kind) || (kind !== 'complaint' && state.user?.role === 'member' &&
+    state.user.department_name === tools[kind]?.department && (!record || record.created_by === state.user.id));
+  const localPreview = () => state.user?.complaint_preview && isDirector('complaint');
+  const receiptLabel = status => status === 'sent' && state.user.complaint_preview ? '모의 수신 완료' : notionStates[status];
   const card = (kind, meta) => '<button class="ops-dept" data-ops="select" data-kind="' + kind + '"><span class="ops-code">' +
     marks[kind] + '</span><span><strong>' + meta.department + '</strong><small>' + meta.title + '</small></span></button>';
   const action = (key, label, attr = '', primary = false) =>
@@ -67,13 +72,15 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     if (!executive && active === 'review') active = allowed[0][0];
     const selected = tools[active];
     const rows = state.council.filter(row => selected ? row.kind === active : row.status === 'review');
-    const visibleRows = filter ? rows.filter(row => row.status === filter) : rows;
+    const visibleRows = filter === 'mine' ? rows.filter(row=>row.created_by===state.user.id)
+      : filter ? rows.filter(row => row.status === filter) : rows;
     const count = state.council.filter(row => row.status === 'review').length;
     const heading = executive ? '집행부 운영 현황' : esc(state.user.department_name) + ' 워크스페이스';
     const departments = departmentOrder.flatMap(department => allowed.filter(([kind, meta]) => meta.department === department && kind !== 'report'));
     return '<section class="ops-page" data-ops-tool="' + active + '"><header class="ops-hero"><div><p>' +
       (executive ? offices[state.user.office] : '국별 운영') + '</p><h1>' + heading + '</h1><p>' +
-      (executive ? '각 국의 업무와 검토 요청을 한곳에서 확인합니다.' : '담당 업무를 작성하고 검토 결과를 확인합니다.') +
+      (executive ? '각 국의 업무와 검토 요청을 한곳에서 확인합니다.' : state.user.role==='member'
+        ? '우리 국의 기록을 참고하고 내 초안을 작성합니다. 국장이 검토 요청을 보냅니다.' : '담당 업무를 작성하고 검토 결과를 확인합니다.') +
       '</p></div><div class="ops-hero-stat"><small>' + (executive ? '검토 대기' : '내 부서 기록') + '</small><strong>' +
       (executive ? count : state.council.length) + '</strong><span>건</span></div></header>' +
       (executive ? '<div class="ops-depts">' + departments.map(([kind, meta]) => card(kind,meta)).join('') + '</div>' : '') +
@@ -85,16 +92,29 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
       (active === 'complaint' ? action('refresh-intake','새 접수 확인') +
         download('/api/council/notion.csv','Notion용 CSV · ' + rows.filter(shareable).length + '건') : '') +
       (canEdit(active) ? action('new', active === 'complaint' ? '직접 접수' : '새로 작성','',true) : '') +
-      '</div></header>' + (active === 'complaint' ? (localPreview() ? previewPanel() : '') +
+      '</div></header>' + (active === 'complaint' ? intakeOverview(rows) + (localPreview() ? previewPanel() : '') +
+        '<div class="intake-controls">' +
         '<label class="ops-intake-search"><span>민원 검색</span><input type="search" data-intake-search maxlength="100" placeholder="제목, 분류, 담당 부서" value="' +
-        esc(intakeQuery) + '"></label>' + intakeBoard(rows) :
+        esc(intakeQuery) + '"></label><label class="workspace-field">접수 경로<select data-intake-source>' +
+        [['','전체 경로'],['Google Forms','Google Forms'],['직접 등록','직접 등록'],...(state.user.complaint_preview?[['시연 응답','시연 응답']]:[])].map(([value,label])=>'<option value="' + value + '"' + (value===intakeSource?' selected':'') + '>' + label + '</option>').join('') + '</select></label></div>' +
+        '<div class="intake-stage filter-tabs" aria-label="민원 처리 단계">' + ['' ,...intakeStatuses].map(status=>'<button type="button" data-ops="intake-stage" data-status="' +
+        status + '" class="' + (status===intakeStage?'active':'') + '" aria-pressed="' + (status===intakeStage) + '">' + (statusNames[status] || '전체 단계') + '</button>').join('') + '</div>' + intakeBoard(rows) :
         (selected ? statusFilters(rows) : '') + (visibleRows.length ? '<div class="ops-list">' + visibleRows.map(recordRow).join('') + '</div>' :
           '<div class="ops-empty">' + (filter ? '이 상태의 기록이 없어요.' : '표시할 기록이 아직 없어요.') + '</div>')) +
       '</section></section>';
   }
 
+  function intakeOverview(rows) {
+    const connection=state.user.intake_integrations || {};
+    const sync = rows.filter(row=>['queued','sending','failed','uncertain'].includes(row.notion_status));
+    return '<section class="intake-overview" aria-label="민원 연동과 확인 필요 항목">' +
+      '<div><strong>Google Forms</strong><span>' + (connection.forms ? '수신 설정됨' : state.user.complaint_preview?'합성 응답 시연':'수신 미설정') + '</span></div>' +
+      '<div><strong>Notion 공유</strong><span>' + (connection.notion ? '공유 설정됨' : state.user.complaint_preview?'모의 수신함 · CSV':'공유 미설정 · CSV 사용 가능') + '</span></div>' +
+      '<div><strong>전송 확인 필요</strong><span>' + sync.length + '건</span></div></section>';
+  }
+
   function previewPanel() {
-    return '<section class="ops-local-preview"><div><h3>민원 연동 로컬 시연</h3>' +
+    return '<section class="ops-local-preview"><div><h3>민원 접수·공유 시연</h3>' +
       '<p>합성 응답을 접수한 뒤 처리 완료하면, 공유용 두 항목이 이 화면의 모의 수신함에 표시돼요.</p></div>' +
       action('sample-intake','합성 응답 접수') + '<details><summary>모의 수신함</summary><div data-ops-receipts>' +
       receiptRows() + '</div></details></section>';
@@ -118,16 +138,16 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
 
   function statusFilters(rows) {
     return '<div class="ops-status-filters" role="group" aria-label="기록 상태별 보기">' +
-      ['', ...officeStatuses].map(status => '<button type="button" data-ops="filter" data-status="' + status + '" aria-pressed="' +
-        (filter === status) + '"><span>' + (statusNames[status] || '전체') + '</span><strong>' +
-        (status ? rows.filter(row => row.status === status).length : rows.length) + '</strong></button>').join('') + '</div>';
+      ['', ...officeStatuses, ...(!state.user.office?['mine']:[])].map(status => '<button type="button" data-ops="filter" data-status="' + status + '" aria-pressed="' +
+        (filter === status) + '"><span>' + (status==='mine'?'내 기록':statusNames[status] || '전체') + '</span><strong>' +
+        (status==='mine'?rows.filter(row=>row.created_by===state.user.id).length:status ? rows.filter(row => row.status === status).length : rows.length) + '</strong></button>').join('') + '</div>';
   }
 
   function intakeBoard(rows) {
     const query = intakeQuery.trim().toLocaleLowerCase('ko-KR');
-    const matches = rows.filter(row => !query ||
-      [row.title,row.data.category,row.data.owner].some(value=>value?.toLocaleLowerCase('ko-KR').includes(query)));
-    return '<div class="ops-intake">' + intakeStatuses.map(status => {
+    const matches = rows.filter(row => (!intakeSource || row.source===intakeSource) && (!query ||
+      [row.title,row.data.category,row.data.owner,'C-'+row.id].some(value=>value?.toLocaleLowerCase('ko-KR').includes(query))));
+    return '<div class="ops-intake">' + intakeStatuses.filter(status=>!intakeStage || intakeStage===status).map(status => {
       const requests = matches.filter(row => row.status === status);
       return '<section class="ops-lane ' + status + '"><header><h3>' + statusNames[status] + ' <span>' +
         requests.length + '</span></h3><p>' + stepNotes[status] + '</p></header>' +
@@ -143,7 +163,7 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
   function recordRow(row) {
     const sub = row.kind === 'complaint'
       ? [row.source, 'C-' + row.id, row.data.category, row.data.owner].filter(Boolean).join(' · ')
-      : tools[row.kind].department + ' · ' + tools[row.kind].title;
+      : [tools[row.kind].department,tools[row.kind].title,row.author_name].filter(Boolean).join(' · ');
     return '<button class="ops-row" data-ops="open" data-id="' + row.id + '"><span><strong>' + esc(row.title) +
       '</strong><small>' + esc(sub) + '</small></span><span class="ops-state ' + row.status + '">' +
       (row.kind === 'complaint' ? (receiptLabel(row.notion_status) || (shareable(row) ? 'CSV 포함' : '상세 보기')) : statusNames[row.status]) +
@@ -220,10 +240,10 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     const meta = tools[kind];
     current = record;
     formKind = kind;
-    const edit = canEdit(kind) && (!record || editableStatuses.includes(record.status));
+    const edit = canEdit(kind,record) && (!record || editableStatuses.includes(record.status));
     const data = record?.data ?? {};
     const readonly = edit ? '' : ' readonly';
-    const rowActions = record && (record.status === 'review' ? state.user.office : canEdit(kind))
+    const rowActions = record && (record.status === 'review' ? state.user.office : isDirector(kind))
       ? (transitions[record.status] || []).map(([status,label]) => action('status',label,'data-status="' + status + '"',true)).join('')
       : '';
     const field = ([key,label]) => {
@@ -233,7 +253,7 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
           options.map(([value,title])=>'<option value="' + value + '"' + (value === data[key] ? ' selected' : '') + '>' + title + '</option>').join('') +
           '</select></label>';
       }
-      const protectedBody = key === 'body' && record?.source === 'Google Forms';
+      const protectedBody = key === 'body' && record && record.source !== '직접 등록';
       const measurement = measurementFields[key];
       if (measurement) {
         const {min,max,step} = measurement;
@@ -300,7 +320,7 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
       (record && documentKinds.includes(kind) ? download('/api/council/' + record.id + '/docx',kind === 'budget' ? '회계보고서 DOCX' : 'DOCX 다운로드') : '') +
       (record && kind === 'budget' ? download('/api/council/' + record.id + '/csv','예산 CSV') : '') + rowActions +
       (record?.notion_status === 'failed' && canEdit(kind) ? action('retry-notion','Notion 다시 전송') : '') +
-      (edit ? '<button type="submit" class="btn btn-primary">저장</button>' : '') + '</div></form>', true);
+      (edit ? '<button type="submit" class="btn btn-primary">' + (state.user.role==='member'?'내 초안 저장':'저장') + '</button>' : '') + '</div></form>', true);
     const form = document.querySelector('#ops-form');
     refreshTotals(form);
     documentPreview(form);
@@ -473,6 +493,12 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
         document.querySelector('[data-ops="filter"][aria-pressed="true"]')?.focus();
         return;
       }
+      if (ops === 'intake-stage') {
+        intakeStage=status;
+        render();
+        document.querySelector('[data-ops="intake-stage"][aria-pressed="true"]')?.focus();
+        return;
+      }
       if (ops === 'refresh-intake' || ops === 'sample-intake') {
         const user = state.user;
         button.disabled = true;
@@ -592,6 +618,12 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
   });
 
   document.addEventListener('change', async event => {
+    if (event.target.matches('[data-intake-source]')) {
+      intakeSource=event.target.value;
+      render();
+      document.querySelector('[data-intake-source]')?.focus();
+      return;
+    }
     if (event.target.name === 'reference-image') {
       const form = event.target.form;
       const file = event.target.files[0];
@@ -634,5 +666,6 @@ export function councilUi({ state, api, esc, render, openModal, closeModal, moda
     if (event.target.open && event.target.closest('.ops-local-preview')) updateReceipts().catch(error => fail(null,error));
   },true);
 
-  return { view, submit, reset() { active = ''; filter = ''; intakeQuery = ''; bridge = null; receipts = []; clearTimeout(bridgeTimer); clearTimeout(receiptTimer); } };
+  return { view, submit, select(kind) { active=kind; filter=''; },
+    reset() { active = ''; filter = ''; intakeQuery = ''; intakeSource=''; intakeStage=''; bridge = null; receipts = []; clearTimeout(bridgeTimer); clearTimeout(receiptTimer); } };
 }

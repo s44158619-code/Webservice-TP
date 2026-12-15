@@ -4,9 +4,9 @@ import { AppError, now, requireStaff, text } from './service.js';
 import { tools, measurementFields } from '../public/council-tools.js';
 import { enqueueNotion } from './notion-sync.js';
 
-const recordSelect = `SELECT c.*,d.name department,n.state notion_status,r.note review_note FROM council_records c
+const recordSelect = `SELECT c.*,d.name department,n.state notion_status,r.note review_note,u.name author_name FROM council_records c
   JOIN departments d ON d.id=c.department_id LEFT JOIN notion_deliveries n ON n.record_id=c.id
-  LEFT JOIN council_review_notes r ON r.record_id=c.id`;
+  LEFT JOIN council_review_notes r ON r.record_id=c.id LEFT JOIN users u ON u.id=c.created_by`;
 
 export function withOffice(db, user) {
   if (!user) return null;
@@ -23,6 +23,10 @@ function editable(user, dept) {
   return user.role === 'manager' && user.department_id === dept;
 }
 
+function canDraft(user, kind, dept, author = user.id) {
+  return editable(user,dept) || (kind !== 'complaint' && user.role === 'member' && user.department_id === dept && author === user.id);
+}
+
 function authorize(user, dept) {
   requireStaff(user);
   if (!user.office && user.department_id !== dept) throw new AppError(403, '해당 국의 운영 기록에 접근할 수 없습니다.');
@@ -30,14 +34,15 @@ function authorize(user, dept) {
 
 function unpack(row) {
   const { source_key, ...record } = row;
-  return { ...record, data: JSON.parse(row.data), source: source_key ? 'Google Forms' : '직접 등록' };
+  const source=source_key?.startsWith('demo:') ? '시연 응답' : source_key ? 'Google Forms' : '직접 등록';
+  return { ...record, data: JSON.parse(row.data), source };
 }
 
 export function records(db, user) {
   requireStaff(user);
   const rows = user.office
     ? db.prepare(recordSelect + ' ORDER BY c.id DESC').all()
-    : db.prepare(recordSelect + ' WHERE c.department_id=? ORDER BY c.id DESC').all(user.department_id);
+    : db.prepare(recordSelect + " WHERE c.department_id=? AND (c.kind!='complaint' OR ?='manager') ORDER BY c.id DESC").all(user.department_id,user.role);
   return rows.map(unpack);
 }
 
@@ -45,6 +50,7 @@ export function getRecord(db, user, id) {
   const row = db.prepare(recordSelect + ' WHERE c.id=?').get(id);
   if (!row) throw new AppError(404, '운영 기록을 찾을 수 없습니다.');
   authorize(user, row.department_id);
+  if (row.kind === 'complaint' && user.role === 'member') throw new AppError(403, '민원 원문은 소통운영국장과 집행부가 확인할 수 있습니다.');
   return unpack(row);
 }
 
@@ -91,7 +97,7 @@ function clean(kind, input) {
 export function createRecord(db, user, input) {
   requireStaff(user);
   const dept = departmentId(db, input.kind);
-  if (!editable(user, dept)) throw new AppError(403, '담당 국장만 업무 기록을 만들 수 있습니다.');
+  if (!canDraft(user,input.kind,dept)) throw new AppError(403, '이 업무 기록을 작성할 권한이 없습니다.');
   const title = text(input.title, '제목', 2, 100);
   const data = clean(input.kind, input.data);
   const status = input.kind === 'complaint' ? 'new' : 'draft';
@@ -108,12 +114,12 @@ function checkVersion(record, input) {
 export function updateRecord(db, user, id, input) {
   return transaction(db, () => {
     const record = getRecord(db, user, id);
-    if (!editable(user, record.department_id)) throw new AppError(403, '담당 국장만 기록을 편집할 수 있습니다.');
+    if (!canDraft(user,record.kind,record.department_id,record.created_by)) throw new AppError(403, '이 업무 기록을 편집할 권한이 없습니다.');
     if (!['draft','new','assigned'].includes(record.status)) throw new AppError(409, '현재 상태에서는 내용을 수정할 수 없습니다.');
     checkVersion(record, input);
     const title = text(input.title, '제목', 2, 100);
     const data = clean(record.kind, input.data);
-    if (record.source === 'Google Forms') data.body = record.data.body;
+    if (record.source !== '직접 등록') data.body = record.data.body;
     db.prepare('UPDATE council_records SET title=?, data=?, updated_at=?, version=version+1 WHERE id=?')
       .run(title, JSON.stringify(data), now(), id);
     return getRecord(db, user, id);
@@ -166,12 +172,12 @@ export function retryNotion(db,user,id,destination) {
   return getRecord(db,user,id);
 }
 
-export function formIntake(db, authorization, secret, input, formId) {
+export function formIntake(db, authorization, secret, input, formId, {demo=false}={}) {
   if (!secret || secret.length < 24) throw new AppError(503, 'Google Forms 연결이 설정되지 않았습니다.');
   const digest = value => createHash('sha256').update(value).digest();
   if (!timingSafeEqual(digest(authorization ?? ''), digest('Bearer ' + secret))) throw new AppError(401, '연결 인증에 실패했습니다.');
   if (formId && input.formId !== formId) throw new AppError(403,'연결된 테스트 Google Form의 응답이 아닙니다.');
-  const sourceKey = digest(text(input.responseId, '응답 ID', 1, 300)).toString('hex');
+  const sourceKey = (demo?'demo:':'')+digest(text(input.responseId, '응답 ID', 1, 300)).toString('hex');
   const title = text(input.title, '제목', 2, 100);
   const data = clean('complaint', { category: input.category, body: text(input.body, '내용', 2, 1500) });
   const at = now();
