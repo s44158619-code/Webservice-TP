@@ -68,7 +68,8 @@ export function makeServer({db=openDatabase(),origin=process.env.PUBLIC_ORIGIN,s
       user.figma_bundle=figmaBundle;
     }
     if (user.office || (user.role==='manager' && user.department_name==='소통운영국')) {
-      user.intake_integrations={ forms:!complaintPreview && Boolean(formId && formsSecret?.length>=24), notion:!complaintPreview && Boolean(notion?.destination) };
+      user.intake_integrations={ forms:complaintPreview?.liveForms ?? Boolean(formId && formsSecret?.length>=24),
+        notion:!complaintPreview && Boolean(notion?.destination) };
     }
     return user;
   };

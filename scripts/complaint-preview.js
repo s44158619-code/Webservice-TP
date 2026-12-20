@@ -19,6 +19,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS demo_notion_receipts (
 
 const formsSecret = randomBytes(24).toString('hex');
 const formId = 'campushub-local-preview';
+const liveFormId = process.env.FORMS_ID;
+const liveFormsSecret = process.env.FORMS_WEBHOOK_SECRET;
+const liveForms = Boolean(liveFormId && liveFormsSecret?.length >= 24);
 const destination = 'c3449d24-be00-4a69-a396-f6ad75cbb648';
 const token = randomBytes(24).toString('hex');
 const notion = {
@@ -38,6 +41,7 @@ const notion = {
 };
 const complaintPreview = {
   keepSessionCookie:origin.startsWith('https:'),
+  liveForms,
   canReceiveAfter:0,
   receive() {
     if (Date.now() < this.canReceiveAfter) return { cooldown:true };
@@ -53,7 +57,8 @@ const complaintPreview = {
     return db.prepare('SELECT title,summary FROM demo_notion_receipts ORDER BY id DESC LIMIT 5').all();
   },
 };
-const { server,stopNotion } = makeServer({ db,origin,formsSecret,formId,notion,complaintPreview,secure:origin.startsWith('https:') });
+const { server,stopNotion } = makeServer({ db,origin,formsSecret:liveForms ? liveFormsSecret : formsSecret,
+  formId:liveForms ? liveFormId : formId,notion,complaintPreview,secure:origin.startsWith('https:') });
 server.listen(port,host,()=>console.log('CampusHub 민원 시연 '+origin));
 const stop = () => {
   const pending = stopNotion();
