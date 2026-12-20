@@ -198,3 +198,12 @@ test('시작한 업무는 삭제할 수 없다', async t => {
   rejects(409, () => service.deleteTask(db, manager, task.id, { version: task.version }));
   assert.ok(row(db, 'tasks', 1));
 });
+
+test('국원은 업무를 검토 요청까지만 올리고 완료 승인은 할 수 없다', async t => {
+  const { db, member } = await fixture(t);
+  let task = row(db, 'tasks', 3);
+  task = service.changeTask(db, member, task.id, { status: 'progress', version: task.version });
+  task = service.changeTask(db, member, task.id, { status: 'review', version: task.version });
+  rejects(409, () => service.changeTask(db, member, task.id, { status: 'done', version: task.version }));
+  assert.equal(row(db, 'tasks', 3).status, 'review');
+});
