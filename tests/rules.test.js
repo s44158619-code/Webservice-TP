@@ -207,3 +207,11 @@ test('국원은 업무를 검토 요청까지만 올리고 완료 승인은 할 
   rejects(409, () => service.changeTask(db, member, task.id, { status: 'done', version: task.version }));
   assert.equal(row(db, 'tasks', 3).status, 'review');
 });
+
+test('다른 부서 구성원이나 학우에게 업무를 배정할 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  const body = { department_id: 1, title: '배정 확인 업무', priority: 'normal', due_date: future(3).slice(0, 10) };
+  rejects(422, () => service.createTask(db, manager, { ...body, assignee_id: 6 }));
+  rejects(422, () => service.createTask(db, manager, { ...body, assignee_id: 4 }));
+  assert.equal(service.createTask(db, manager, { ...body, assignee_id: 3 }).assignee_id, 3);
+});
