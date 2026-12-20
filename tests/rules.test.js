@@ -164,3 +164,10 @@ test('반려된 신청은 다시 승인할 수 없다', async t => {
   const rejected = service.changeApplication(db, manager, a.id, { status: 'rejected', version: a.version });
   rejects(409, () => service.changeApplication(db, manager, a.id, { status: 'approved', version: rejected.version }));
 });
+
+test('행사 시작 전에는 출석을 기록할 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  const a = row(db, 'applications', 1);
+  const approved = service.changeApplication(db, manager, a.id, { status: 'approved', version: a.version });
+  rejects(409, () => service.changeApplication(db, manager, a.id, { status: 'attended', version: approved.version }));
+});
