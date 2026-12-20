@@ -95,3 +95,10 @@ test('초안 행사를 바로 마감하거나 완료할 수 없다', async t => 
   rejects(409, () => service.changeEventStatus(db, manager, e.id, { status: 'completed', version: e.version }));
   assert.equal(row(db, 'events', e.id).status, 'draft');
 });
+
+test('신청 마감이 지난 초안은 모집을 시작할 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  const e = service.createEvent(db, manager, eventBody());
+  db.prepare('UPDATE events SET deadline=? WHERE id=?').run(future(-1), e.id);
+  rejects(409, () => service.changeEventStatus(db, manager, e.id, { status: 'open', version: e.version }));
+});
