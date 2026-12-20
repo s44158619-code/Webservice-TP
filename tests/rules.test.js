@@ -102,3 +102,10 @@ test('신청 마감이 지난 초안은 모집을 시작할 수 없다', async t
   db.prepare('UPDATE events SET deadline=? WHERE id=?').run(future(-1), e.id);
   rejects(409, () => service.changeEventStatus(db, manager, e.id, { status: 'open', version: e.version }));
 });
+
+test('행사 시작 전에는 완료 처리할 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  const e = openEvent(db, manager);
+  const closed = service.changeEventStatus(db, manager, e.id, { status: 'closed', version: e.version });
+  rejects(409, () => service.changeEventStatus(db, manager, e.id, { status: 'completed', version: closed.version }));
+});
