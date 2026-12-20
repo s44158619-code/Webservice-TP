@@ -191,3 +191,10 @@ test('국원은 다른 사람에게 배정된 업무를 변경할 수 없다', a
   const task = row(db, 'tasks', 2);
   rejects(403, () => service.changeTask(db, member, task.id, { status: 'progress', version: task.version }));
 });
+
+test('시작한 업무는 삭제할 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  const task = row(db, 'tasks', 1);
+  rejects(409, () => service.deleteTask(db, manager, task.id, { version: task.version }));
+  assert.ok(row(db, 'tasks', 1));
+});
