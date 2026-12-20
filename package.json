@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "description": "학생회 모집·부서 업무 통합 포털",
-  "engines": { "node": ">=24.11.0 <25" },
+  "engines": {
+    "node": ">=24.11.0 <25"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
     "seed": "node --env-file-if-exists=.env scripts/seed.js",
     "demo:complaints": "node scripts/complaint-preview.js",
     "test": "node --test tests/*.test.js",
-    "test:http": "node --env-file-if-exists=.env --test tests/*.test.js"
+    "test:http": "node --env-file-if-exists=.env --test tests/*.test.js",
+    "test:rules": "node --test tests/rules.test.js"
   }
 }
