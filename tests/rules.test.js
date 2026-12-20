@@ -185,3 +185,9 @@ test('완료된 업무는 수정할 수 없다', async t => {
   const done = row(db, 'tasks', 5);
   rejects(409, () => service.updateTask(db, manager, done.id, { department_id: 1, assignee_id: 2, title: '다시 수정', priority: 'normal', due_date: done.due_date, version: done.version }));
 });
+
+test('국원은 다른 사람에게 배정된 업무를 변경할 수 없다', async t => {
+  const { db, member } = await fixture(t);
+  const task = row(db, 'tasks', 2);
+  rejects(403, () => service.changeTask(db, member, task.id, { status: 'progress', version: task.version }));
+});
