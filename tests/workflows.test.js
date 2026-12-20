@@ -279,3 +279,11 @@ test('객체가 아닌 JSON 본문은 400으로 거절하고 데이터를 바꾸
   assert.equal((await request('/events',{method:'POST',body:'행사',cookie})).status,400);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM events').get().n,before);
 });
+
+test('32KB를 넘는 본문은 413, 없는 API 경로는 404를 반환한다',async t=>{
+  const {request,login}=await fixture(t);const cookie=await login('planning@campushub.test');
+  const big=await request('/events',{method:'POST',body:{...eventBody(),description:'가'.repeat(12000)},cookie});
+  assert.equal(big.status,413);
+  const missing=await request('/not-found',{cookie});
+  assert.equal(missing.status,404);assert.match(missing.body.error,/API/);
+});
