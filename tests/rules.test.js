@@ -69,3 +69,9 @@ test('버전이 없으면 422, 오래된 버전이면 409로 구분한다', asyn
   rejects(409, () => service.updateTask(db, manager, task.id, { ...body, version: task.version + 1 }));
   assert.equal(row(db, 'tasks', 3).title, task.title);
 });
+
+test('이미 시작된 행사는 정보를 수정할 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  const started = row(db, 'events', 5);
+  rejects(409, () => service.updateEvent(db, manager, started.id, { ...eventBody(), version: started.version }));
+});
