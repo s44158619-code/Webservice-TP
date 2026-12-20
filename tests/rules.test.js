@@ -53,3 +53,10 @@ test('국원은 다른 부서 업무 상태를 변경할 수 없다', async t =>
   rejects(403, () => service.changeTask(db, member, task.id, { status: 'review', version: task.version }));
   assert.equal(row(db, 'tasks', 6).status, 'progress');
 });
+
+test('존재하지 않는 데이터를 수정하면 404를 반환한다', async t => {
+  const { db, admin } = await fixture(t);
+  rejects(404, () => service.updateEvent(db, admin, 9999, { ...eventBody(), version: 0 }));
+  rejects(404, () => service.changeApplication(db, admin, 9999, { status: 'approved', version: 0 }));
+  rejects(404, () => service.deleteTask(db, admin, 9999, { version: 0 }));
+});
