@@ -135,3 +135,10 @@ test('공개된 행사는 삭제하지 못하고 취소만 할 수 있다', asyn
   rejects(409, () => service.deleteEvent(db, manager, e.id, { version: e.version }));
   assert.ok(row(db, 'events', 1));
 });
+
+test('초안이거나 마감된 행사에는 신청할 수 없다', async t => {
+  const { db } = await fixture(t);
+  const s = newStudent(db, 1);
+  rejects(409, () => service.apply(db, s, 4, { note: '초안 행사 신청' }));
+  rejects(409, () => service.apply(db, s, 5, { note: '마감 행사 신청' }));
+});
