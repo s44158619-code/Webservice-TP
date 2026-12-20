@@ -221,3 +221,11 @@ test('존재하지 않는 날짜나 형식이 다른 마감일은 거절한다',
   const body = { department_id: 1, assignee_id: 3, title: '날짜 확인 업무', priority: 'normal' };
   for (const due_date of ['2026-02-30', '2026/12/01', '20261201', '']) rejects(422, () => service.createTask(db, manager, { ...body, due_date }));
 });
+
+test('행사 마감·시작 순서와 분류·정원 값을 검증한다', async t => {
+  const { db, manager } = await fixture(t);
+  rejects(422, () => service.createEvent(db, manager, eventBody(1, { deadline: future(3), starts_at: future(2) })));
+  rejects(422, () => service.createEvent(db, manager, eventBody(1, { category: '기타' })));
+  rejects(422, () => service.createEvent(db, manager, eventBody(1, { capacity: 0 })));
+  rejects(422, () => service.createEvent(db, manager, eventBody(1, { capacity: 1.5 })));
+});
