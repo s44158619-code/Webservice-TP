@@ -239,3 +239,11 @@ test('초안 행사는 담당 국장과 관리자에게만 보인다', async t =
   assert.equal(hasDraft(user(7)), true);
   assert.equal(hasDraft(admin), true);
 });
+
+test('국장은 자기 부서의 변경 기록만 본다', async t => {
+  const { db, manager, prManager } = await fixture(t);
+  service.createTask(db, prManager, { department_id: 4, assignee_id: 6, title: '홍보 업무', priority: 'normal', due_date: future(2).slice(0, 10) });
+  const logs = service.listAudit(db, manager);
+  assert.ok(logs.length > 0);
+  assert.ok(logs.every(l => l.department_id === 1));
+});
