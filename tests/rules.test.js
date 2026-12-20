@@ -179,3 +179,9 @@ test('완료된 행사의 신청은 변경할 수 없다', async t => {
   const a = row(db, 'applications', 2);
   rejects(409, () => service.changeApplication(db, manager, a.id, { status: 'attended', version: a.version }));
 });
+
+test('완료된 업무는 수정할 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  const done = row(db, 'tasks', 5);
+  rejects(409, () => service.updateTask(db, manager, done.id, { department_id: 1, assignee_id: 2, title: '다시 수정', priority: 'normal', due_date: done.due_date, version: done.version }));
+});
