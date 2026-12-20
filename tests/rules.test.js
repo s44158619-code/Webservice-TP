@@ -75,3 +75,15 @@ test('이미 시작된 행사는 정보를 수정할 수 없다', async t => {
   const started = row(db, 'events', 5);
   rejects(409, () => service.updateEvent(db, manager, started.id, { ...eventBody(), version: started.version }));
 });
+
+test('정원을 승인된 인원보다 적게 줄일 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  const e = openEvent(db, manager);
+  for (const n of [1, 2]) {
+    const a = service.apply(db, newStudent(db, n), e.id, { note: '참가하고 싶습니다.' });
+    service.changeApplication(db, manager, a.id, { status: 'approved', version: a.version });
+  }
+  const current = row(db, 'events', e.id);
+  rejects(409, () => service.updateEvent(db, manager, e.id, { ...eventBody(1, { capacity: 1 }), version: current.version }));
+  assert.equal(row(db, 'events', e.id).capacity, 2);
+});
