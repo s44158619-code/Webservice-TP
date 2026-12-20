@@ -229,3 +229,13 @@ test('행사 마감·시작 순서와 분류·정원 값을 검증한다', async
   rejects(422, () => service.createEvent(db, manager, eventBody(1, { capacity: 0 })));
   rejects(422, () => service.createEvent(db, manager, eventBody(1, { capacity: 1.5 })));
 });
+
+test('초안 행사는 담당 국장과 관리자에게만 보인다', async t => {
+  const { db, admin, student, manager, user } = await fixture(t);
+  const hasDraft = u => service.listEvents(db, u).some(e => e.id === 4);
+  assert.equal(hasDraft(student), false);
+  assert.equal(hasDraft(null), false);
+  assert.equal(hasDraft(manager), false);
+  assert.equal(hasDraft(user(7)), true);
+  assert.equal(hasDraft(admin), true);
+});
