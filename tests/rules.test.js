@@ -142,3 +142,11 @@ test('초안이거나 마감된 행사에는 신청할 수 없다', async t => {
   rejects(409, () => service.apply(db, s, 4, { note: '초안 행사 신청' }));
   rejects(409, () => service.apply(db, s, 5, { note: '마감 행사 신청' }));
 });
+
+test('신청 내용이 너무 짧거나 길면 거절한다', async t => {
+  const { db } = await fixture(t);
+  const s = newStudent(db, 1);
+  rejects(422, () => service.apply(db, s, 1, { note: ' ' }));
+  rejects(422, () => service.apply(db, s, 1, { note: '가'.repeat(1001) }));
+  rejects(422, () => service.apply(db, s, 1, {}));
+});
