@@ -271,3 +271,11 @@ test('파일 DB를 닫고 다시 열어도 회원·프로그램·신청 결과�
   const a=service.apply(db,users.find(u=>u.id===4),e.id,{note:'재시작 후에도 남아야 합니다.'});db.close();db=openDatabase(file);
   assert.equal(db.prepare('SELECT status FROM applications WHERE id=?').get(a.id).status,'pending');assert.equal(db.prepare('SELECT title FROM events WHERE id=?').get(e.id).title,e.title);
 });
+
+test('객체가 아닌 JSON 본문은 400으로 거절하고 데이터를 바꾸지 않는다',async t=>{
+  const {db,request,login}=await fixture(t);const cookie=await login('planning@campushub.test');
+  const before=db.prepare('SELECT COUNT(*) n FROM events').get().n;
+  assert.equal((await request('/events',{method:'POST',body:[eventBody()],cookie})).status,400);
+  assert.equal((await request('/events',{method:'POST',body:'행사',cookie})).status,400);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM events').get().n,before);
+});
