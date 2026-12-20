@@ -260,3 +260,13 @@ test('관리자 본인 권한과 집행부 직책 계정은 일반 권한 관리
   const president = db.prepare("SELECT user_id FROM executive_offices WHERE office='president'").get().user_id;
   rejects(409, () => service.changeUser(db, admin, president, { role: 'student' }));
 });
+
+test('권한이 바뀌면 대상 사용자의 기존 로그인 세션이 삭제된다', async t => {
+  const { db, admin } = await fixture(t);
+  const { createSession, sessionUser } = await import('../src/auth.js');
+  const token = createSession(db, 4);
+  assert.equal(sessionUser(db, token).role, 'student');
+  service.changeUser(db, admin, 4, { role: 'member', department_id: 1 });
+  assert.equal(sessionUser(db, token), null);
+  assert.equal(row(db, 'users', 4).role, 'member');
+});
