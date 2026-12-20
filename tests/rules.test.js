@@ -40,3 +40,9 @@ test('일반 학우는 내부 업무와 구성원 목록을 볼 수 없다', asy
   rejects(403, () => service.members(db, student));
   rejects(403, () => service.listAudit(db, student));
 });
+
+test('국장은 다른 부서 이름으로 행사를 등록할 수 없다', async t => {
+  const { db, prManager } = await fixture(t);
+  rejects(403, () => service.createEvent(db, prManager, eventBody(1)));
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM events WHERE title='규칙 확인 행사'").get().n, 0);
+});
