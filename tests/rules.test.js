@@ -109,3 +109,13 @@ test('행사 시작 전에는 완료 처리할 수 없다', async t => {
   const closed = service.changeEventStatus(db, manager, e.id, { status: 'closed', version: e.version });
   rejects(409, () => service.changeEventStatus(db, manager, e.id, { status: 'completed', version: closed.version }));
 });
+
+test('대기 중인 신청이 있으면 완료할 수 없고 처리 후에는 완료된다', async t => {
+  const { db, manager } = await fixture(t);
+  const pendingUser = newStudent(db, 1);
+  db.prepare("INSERT INTO applications(event_id,user_id,note,status,created_at,updated_at) VALUES(5,?,'대기 신청','pending',?,?)").run(pendingUser.id, service.now(), service.now());
+  let e = row(db, 'events', 5);
+  rejects(409, () => service.changeEventStatus(db, manager, 5, { status: 'completed', version: e.version }));
+  db.prepare("UPDATE applications SET status='rejected' WHERE user_id=?").run(pendingUser.id);
+  assert.equal(service.changeEventStatus(db, manager, 5, { status: 'completed', version: e.version }).status, 'completed');
+});
