@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openDatabase } from '../src/db.js';
+import { seed } from '../scripts/seed.js';
+import * as service from '../src/service.js';
+
+// 서비스 계층의 권한·상태 규칙을 규칙 하나당 테스트 하나로 확인한다.
+async function fixture(t) {
+  const db = openDatabase(':memory:');
+  await seed(db, { password: 'rules-test-password' });
+  t.after(() => db.close());
+  const user = id => db.prepare('SELECT * FROM users WHERE id=?').get(id);
+  return { db, user, admin: user(1), manager: user(2), member: user(3), student: user(4), prManager: user(5), prMember: user(6) };
+}
+const row = (db, table, id) => db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id);
+const rejects = (status, fn) => assert.throws(fn, e => e instanceof service.AppError && e.status === status);
+const future = days => new Date(Date.now() + days * 86400000).toISOString();
+const eventBody = (department_id = 1, extra = {}) => ({ department_id, title: '규칙 확인 행사', description: '규칙 테스트용 행사입니다.',
+  category: '교육', location: '세미나실', capacity: 2, deadline: future(1), starts_at: future(2), ...extra });
+const openEvent = (db, manager, extra) => {
+  const e = service.createEvent(db, manager, eventBody(manager.department_id ?? 1, extra));
+  return service.changeEventStatus(db, manager, e.id, { status: 'open', version: e.version });
+};
+const newStudent = (db, n) => {
+  const id = Number(db.prepare("INSERT INTO users(email,name,password_hash,role,created_at) SELECT ?, ?, password_hash, 'student', created_at FROM users WHERE id=4")
+    .run(`rules-${n}@school.test`, `규칙 학우 ${n}`).lastInsertRowid);
+  return db.prepare('SELECT * FROM users WHERE id=?').get(id);
+};
+
+test('로그인하지 않은 사용자는 신청·업무 조회를 할 수 없다', async t => {
+  const { db } = await fixture(t);
+  rejects(401, () => service.apply(db, null, 1, { note: '로그인 없이 신청합니다.' }));
+  rejects(401, () => service.listTasks(db, null));
+  rejects(401, () => service.listApplications(db, null));
+});
