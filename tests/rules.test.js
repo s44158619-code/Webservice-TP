@@ -215,3 +215,9 @@ test('다른 부서 구성원이나 학우에게 업무를 배정할 수 없다'
   rejects(422, () => service.createTask(db, manager, { ...body, assignee_id: 4 }));
   assert.equal(service.createTask(db, manager, { ...body, assignee_id: 3 }).assignee_id, 3);
 });
+
+test('존재하지 않는 날짜나 형식이 다른 마감일은 거절한다', async t => {
+  const { db, manager } = await fixture(t);
+  const body = { department_id: 1, assignee_id: 3, title: '날짜 확인 업무', priority: 'normal' };
+  for (const due_date of ['2026-02-30', '2026/12/01', '20261201', '']) rejects(422, () => service.createTask(db, manager, { ...body, due_date }));
+});
