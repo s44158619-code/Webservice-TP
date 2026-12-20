@@ -171,3 +171,11 @@ test('행사 시작 전에는 출석을 기록할 수 없다', async t => {
   const approved = service.changeApplication(db, manager, a.id, { status: 'approved', version: a.version });
   rejects(409, () => service.changeApplication(db, manager, a.id, { status: 'attended', version: approved.version }));
 });
+
+test('완료된 행사의 신청은 변경할 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  const e = row(db, 'events', 5);
+  service.changeEventStatus(db, manager, 5, { status: 'completed', version: e.version });
+  const a = row(db, 'applications', 2);
+  rejects(409, () => service.changeApplication(db, manager, a.id, { status: 'attended', version: a.version }));
+});
