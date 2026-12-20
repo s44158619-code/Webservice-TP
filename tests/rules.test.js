@@ -247,3 +247,9 @@ test('국장은 자기 부서의 변경 기록만 본다', async t => {
   assert.ok(logs.length > 0);
   assert.ok(logs.every(l => l.department_id === 1));
 });
+
+test('관리자가 아니면 다른 사용자의 권한을 바꿀 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  rejects(403, () => service.changeUser(db, manager, 4, { role: 'member', department_id: 1 }));
+  assert.equal(row(db, 'users', 4).role, 'student');
+});
