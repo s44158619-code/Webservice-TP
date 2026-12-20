@@ -157,3 +157,10 @@ test('다른 사람의 신청은 취소할 수 없다', async t => {
   rejects(403, () => service.changeApplication(db, member, a.id, { status: 'cancelled', version: a.version }));
   assert.equal(row(db, 'applications', 1).status, 'pending');
 });
+
+test('반려된 신청은 다시 승인할 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  const a = row(db, 'applications', 1);
+  const rejected = service.changeApplication(db, manager, a.id, { status: 'rejected', version: a.version });
+  rejects(409, () => service.changeApplication(db, manager, a.id, { status: 'approved', version: rejected.version }));
+});
