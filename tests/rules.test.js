@@ -119,3 +119,12 @@ test('대기 중인 신청이 있으면 완료할 수 없고 처리 후에는 �
   db.prepare("UPDATE applications SET status='rejected' WHERE user_id=?").run(pendingUser.id);
   assert.equal(service.changeEventStatus(db, manager, 5, { status: 'completed', version: e.version }).status, 'completed');
 });
+
+test('출석이 기록된 행사는 취소할 수 없다', async t => {
+  const { db, manager } = await fixture(t);
+  const a = row(db, 'applications', 2);
+  service.changeApplication(db, manager, a.id, { status: 'attended', version: a.version });
+  const e = row(db, 'events', 5);
+  rejects(409, () => service.changeEventStatus(db, manager, 5, { status: 'cancelled', version: e.version }));
+  assert.equal(row(db, 'applications', 2).status, 'attended');
+});
