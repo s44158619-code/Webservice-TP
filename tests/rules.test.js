@@ -46,3 +46,10 @@ test('국장은 다른 부서 이름으로 행사를 등록할 수 없다', asyn
   rejects(403, () => service.createEvent(db, prManager, eventBody(1)));
   assert.equal(db.prepare("SELECT COUNT(*) n FROM events WHERE title='규칙 확인 행사'").get().n, 0);
 });
+
+test('국원은 다른 부서 업무 상태를 변경할 수 없다', async t => {
+  const { db, member } = await fixture(t);
+  const task = row(db, 'tasks', 6);
+  rejects(403, () => service.changeTask(db, member, task.id, { status: 'review', version: task.version }));
+  assert.equal(row(db, 'tasks', 6).status, 'progress');
+});
