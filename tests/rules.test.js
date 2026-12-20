@@ -253,3 +253,10 @@ test('관리자가 아니면 다른 사용자의 권한을 바꿀 수 없다', a
   rejects(403, () => service.changeUser(db, manager, 4, { role: 'member', department_id: 1 }));
   assert.equal(row(db, 'users', 4).role, 'student');
 });
+
+test('관리자 본인 권한과 집행부 직책 계정은 일반 권한 관리로 바꿀 수 없다', async t => {
+  const { db, admin } = await fixture(t);
+  rejects(409, () => service.changeUser(db, admin, admin.id, { role: 'student' }));
+  const president = db.prepare("SELECT user_id FROM executive_offices WHERE office='president'").get().user_id;
+  rejects(409, () => service.changeUser(db, admin, president, { role: 'student' }));
+});
