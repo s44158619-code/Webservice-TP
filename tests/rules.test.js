@@ -128,3 +128,10 @@ test('출석이 기록된 행사는 취소할 수 없다', async t => {
   rejects(409, () => service.changeEventStatus(db, manager, 5, { status: 'cancelled', version: e.version }));
   assert.equal(row(db, 'applications', 2).status, 'attended');
 });
+
+test('공개된 행사는 삭제하지 못하고 취소만 할 수 있다', async t => {
+  const { db, manager } = await fixture(t);
+  const e = row(db, 'events', 1);
+  rejects(409, () => service.deleteEvent(db, manager, e.id, { version: e.version }));
+  assert.ok(row(db, 'events', 1));
+});
