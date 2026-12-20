@@ -204,11 +204,18 @@ JCloud 테스트 비밀번호는 LMS 제출란에서 확인할 수 있습니다.
 | 국원 가입 승인·반려 | `PATCH /api/member-requests/:id` | 해당 국장 1차 심사, 집행부 3인 중 1명 최종 심사 |
 | 행사 조회 | `GET /api/events` | 공개, 초안은 담당 관리자만 |
 | 행사 생성 | `POST /api/events` | 부서장/관리자 |
+| 행사 수정 | `PUT /api/events/:id` | 담당 부서장/관리자, 시작 전 행사만 |
+| 행사 초안 삭제 | `DELETE /api/events/:id` | 담당 부서장/관리자, 초안만 |
 | 행사 상태 변경 | `PATCH /api/events/:id/status` | 담당 부서장/관리자 |
 | 행사 신청 | `POST /api/events/:id/applications` | 로그인 사용자 |
-| 지원자 처리 | `PATCH /api/applications/:id` | 담당 부서장/관리자 |
+| 지원자 조회 | `GET /api/events/:id/applications` | 담당 부서장/관리자 |
+| 내 신청 조회 | `GET /api/applications/mine` | 로그인 사용자 |
+| 지원자 처리 | `PATCH /api/applications/:id` | 담당 부서장/관리자, 신청 취소는 본인 |
 | 업무 조회 | `GET /api/tasks` | 학생회 구성원 |
+| 업무 등록·수정 | `POST /api/tasks`, `PUT /api/tasks/:id` | 담당 부서장/관리자 |
 | 업무 상태 변경 | `PATCH /api/tasks/:id/status` | 담당자 및 부서장/관리자 |
+| 업무 삭제 | `DELETE /api/tasks/:id` | 담당 부서장/관리자, 시작 전 업무만 |
+| 변경 기록 | `GET /api/activity` | 학생회 구성원, 소속 부서 범위 |
 | 권한 변경 | `PUT /api/users/:id/role` | 총관리자 |
 
 ## 알려진 제한사항
