@@ -33,3 +33,10 @@ test('로그인하지 않은 사용자는 신청·업무 조회를 할 수 없�
   rejects(401, () => service.listTasks(db, null));
   rejects(401, () => service.listApplications(db, null));
 });
+
+test('일반 학우는 내부 업무와 구성원 목록을 볼 수 없다', async t => {
+  const { db, student } = await fixture(t);
+  rejects(403, () => service.listTasks(db, student));
+  rejects(403, () => service.members(db, student));
+  rejects(403, () => service.listAudit(db, student));
+});
