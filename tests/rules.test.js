@@ -60,3 +60,12 @@ test('존재하지 않는 데이터를 수정하면 404를 반환한다', async 
   rejects(404, () => service.changeApplication(db, admin, 9999, { status: 'approved', version: 0 }));
   rejects(404, () => service.deleteTask(db, admin, 9999, { version: 0 }));
 });
+
+test('버전이 없으면 422, 오래된 버전이면 409로 구분한다', async t => {
+  const { db, manager } = await fixture(t);
+  const task = row(db, 'tasks', 3);
+  const body = { department_id: 1, assignee_id: 3, title: '수정한 업무', description: '설명', priority: 'normal', due_date: task.due_date };
+  rejects(422, () => service.updateTask(db, manager, task.id, body));
+  rejects(409, () => service.updateTask(db, manager, task.id, { ...body, version: task.version + 1 }));
+  assert.equal(row(db, 'tasks', 3).title, task.title);
+});
