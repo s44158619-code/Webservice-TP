@@ -11,7 +11,7 @@
 | 주요 기술 | Node.js 24, `node:sqlite`, Vanilla HTML·CSS·JavaScript, Node.js Test Runner |
 | 담당 범위 | 요구사항과 역할별 업무 흐름 정의, 데이터·권한 규칙 설계, JCloud 배포, Google Forms·Notion·Figma 연동 검증, 모바일 화면과 예외 흐름 확인 |
 | 결과 | 역할별 학생회 워크스페이스, 2단계 국원 가입 승인, 행사·업무·민원·문서 관리, 공개 HTTPS 배포 |
-| 검증 | 자동 테스트 36건 통과, 공개 상태 API에서 앱·DB 정상 응답 확인 |
+| 검증 | 자동 테스트 70건 통과(권한·상태 규칙 32건 포함), 공개 상태 API에서 앱·DB 정상 응답 확인 |
 
 - [실행 중인 CampusHub](https://campushub-202212953.tailf5edbc.ts.net/)
 - [배포 상태 확인](https://campushub-202212953.tailf5edbc.ts.net/api/health)
