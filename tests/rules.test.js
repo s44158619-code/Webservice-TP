@@ -150,3 +150,10 @@ test('신청 내용이 너무 짧거나 길면 거절한다', async t => {
   rejects(422, () => service.apply(db, s, 1, { note: '가'.repeat(1001) }));
   rejects(422, () => service.apply(db, s, 1, {}));
 });
+
+test('다른 사람의 신청은 취소할 수 없다', async t => {
+  const { db, member } = await fixture(t);
+  const a = row(db, 'applications', 1);
+  rejects(403, () => service.changeApplication(db, member, a.id, { status: 'cancelled', version: a.version }));
+  assert.equal(row(db, 'applications', 1).status, 'pending');
+});
